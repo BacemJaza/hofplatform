@@ -241,8 +241,8 @@ export function FacturationPage() {
                   <EmptyState message="No paid expenses in this period." />
                 </div>
               ) : (
-                <div className="mt-4 overflow-hidden rounded-lg border border-border">
-                  <table className="w-full text-left text-sm">
+                <div className="mt-4 overflow-x-auto rounded-lg border border-border">
+                  <table className="w-full min-w-[360px] text-left text-sm">
                     <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted">
                       <tr>
                         <th className="px-3 py-2 font-medium">Category</th>
@@ -273,7 +273,7 @@ export function FacturationPage() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <h2 className="text-sm font-semibold">Expenses</h2>
               <form
-                className="flex gap-2"
+                className="flex w-full max-w-sm gap-2 sm:w-auto"
                 onSubmit={(e) => {
                   e.preventDefault();
                   setSearch(searchInput.trim());
@@ -283,9 +283,9 @@ export function FacturationPage() {
                   placeholder="Search supplier, invoice, title…"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  className="w-64"
+                  className="w-full min-w-0"
                 />
-                <Button type="submit" variant="secondary">
+                <Button type="submit" variant="secondary" className="shrink-0">
                   Search
                 </Button>
               </form>

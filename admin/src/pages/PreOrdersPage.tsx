@@ -116,8 +116,8 @@ export function PreOrdersPage() {
       ) : filtered.length === 0 ? (
         <EmptyState message="No pre-orders match your filters." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th className="px-4 py-3 font-medium">Reference</th>

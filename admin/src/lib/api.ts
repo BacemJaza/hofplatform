@@ -57,14 +57,12 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ code }),
       }),
-    logout: () =>
-      request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
+    logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   },
 
   products: {
     list: () => request<{ products: import("./types").Product[] }>("/api/products"),
-    get: (id: string) =>
-      request<{ product: import("./types").Product }>(`/api/products/${id}`),
+    get: (id: string) => request<{ product: import("./types").Product }>(`/api/products/${id}`),
     create: (data: {
       slug: string;
       name: string;
@@ -79,6 +77,7 @@ export const api = {
       tags: string[];
       is_active: boolean;
       status: "active" | "inactive" | "coming_soon";
+      scheduled_activation_at: string | null;
       support_enabled: boolean;
       support_name: string | null;
       support_price_eur: number | null;
@@ -103,6 +102,7 @@ export const api = {
         tags: string[];
         is_active: boolean;
         status?: "active" | "inactive" | "coming_soon";
+        scheduled_activation_at: string | null;
         support_enabled: boolean;
         support_name: string | null;
         support_price_eur: number | null;
@@ -117,14 +117,12 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify({ status }),
       }),
-    delete: (id: string) =>
-      request<{ ok: true }>(`/api/products/${id}`, { method: "DELETE" }),
+    delete: (id: string) => request<{ ok: true }>(`/api/products/${id}`, { method: "DELETE" }),
   },
 
   orders: {
     list: () => request<{ orders: import("./types").Order[] }>("/api/orders"),
-    get: (id: string) =>
-      request<{ order: import("./types").Order }>(`/api/orders/${id}`),
+    get: (id: string) => request<{ order: import("./types").Order }>(`/api/orders/${id}`),
     create: (
       data: Omit<import("./types").Order, "id" | "created_at"> & {
         delivery_fee?: number;
@@ -139,16 +137,13 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(data),
       }),
-    delete: (id: string) =>
-      request<{ ok: true }>(`/api/orders/${id}`, { method: "DELETE" }),
+    delete: (id: string) => request<{ ok: true }>(`/api/orders/${id}`, { method: "DELETE" }),
   },
 
   preOrders: {
     list: () => request<{ preOrders: import("./types").PreOrder[] }>("/api/pre-orders"),
-    get: (id: string) =>
-      request<{ preOrder: import("./types").PreOrder }>(`/api/pre-orders/${id}`),
-    delete: (id: string) =>
-      request<{ ok: true }>(`/api/pre-orders/${id}`, { method: "DELETE" }),
+    get: (id: string) => request<{ preOrder: import("./types").PreOrder }>(`/api/pre-orders/${id}`),
+    delete: (id: string) => request<{ ok: true }>(`/api/pre-orders/${id}`, { method: "DELETE" }),
     activate: (id: string) =>
       request<{ ok: true; order: import("./types").Order }>(`/api/pre-orders/${id}/activate`, {
         method: "POST",
@@ -157,10 +152,8 @@ export const api = {
 
   messages: {
     list: () => request<{ messages: import("./types").Message[] }>("/api/messages"),
-    get: (id: string) =>
-      request<{ message: import("./types").Message }>(`/api/messages/${id}`),
-    delete: (id: string) =>
-      request<{ ok: true }>(`/api/messages/${id}`, { method: "DELETE" }),
+    get: (id: string) => request<{ message: import("./types").Message }>(`/api/messages/${id}`),
+    delete: (id: string) => request<{ ok: true }>(`/api/messages/${id}`, { method: "DELETE" }),
   },
 
   settings: {
@@ -188,13 +181,7 @@ export const api = {
   },
 
   expenses: {
-    list: (params: {
-      from: string;
-      to: string;
-      page?: number;
-      pageSize?: number;
-      q?: string;
-    }) => {
+    list: (params: { from: string; to: string; page?: number; pageSize?: number; q?: string }) => {
       const search = new URLSearchParams({
         from: params.from,
         to: params.to,
@@ -213,8 +200,7 @@ export const api = {
         `/api/expenses/dashboard?${search.toString()}`,
       );
     },
-    get: (id: string) =>
-      request<{ expense: import("./types").Expense }>(`/api/expenses/${id}`),
+    get: (id: string) => request<{ expense: import("./types").Expense }>(`/api/expenses/${id}`),
     create: (data: {
       invoice_number?: string | null;
       supplier_name?: string | null;
@@ -258,8 +244,7 @@ export const api = {
       request<{ expense: import("./types").Expense }>(`/api/expenses/${id}/void`, {
         method: "PATCH",
       }),
-    attachmentUrl: (id: string) =>
-      request<{ url: string }>(`/api/expenses/${id}/attachment-url`),
+    attachmentUrl: (id: string) => request<{ url: string }>(`/api/expenses/${id}/attachment-url`),
     uploadAttachment: async (id: string, file: File) => {
       const form = new FormData();
       form.append("file", file);
@@ -301,10 +286,20 @@ export const api = {
   discounts: {
     list: () => request<{ discounts: import("./types").Discount[] }>("/api/discounts"),
     get: (id: string) =>
-      request<{ discount: import("./types").Discount }>(`/api/discounts/${id}`),
+      request<{ discount: import("./types").Discount & { product_ids: string[] } }>(
+        `/api/discounts/${id}`,
+      ),
     create: (data: {
       code: string;
-      discount_percent: number;
+      discount_type: "percentage" | "fixed";
+      discount_value: number;
+      is_public?: boolean;
+      starts_at?: string | null;
+      expires_at?: string | null;
+      usage_limit?: number | null;
+      max_uses_per_customer?: number | null;
+      collaborator_id?: string | null;
+      product_ids?: string[];
       is_active?: boolean;
     }) =>
       request<{ discount: import("./types").Discount }>("/api/discounts", {
@@ -315,7 +310,15 @@ export const api = {
       id: string,
       data: Partial<{
         code: string;
-        discount_percent: number;
+        discount_type: "percentage" | "fixed";
+        discount_value: number;
+        is_public: boolean;
+        starts_at: string | null;
+        expires_at: string | null;
+        usage_limit: number | null;
+        max_uses_per_customer: number | null;
+        collaborator_id: string | null;
+        product_ids: string[];
         is_active: boolean;
       }>,
     ) =>
@@ -328,8 +331,80 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify({ is_active }),
       }),
-    delete: (id: string) =>
-      request<{ ok: true }>(`/api/discounts/${id}`, { method: "DELETE" }),
+    delete: (id: string) => request<{ ok: true }>(`/api/discounts/${id}`, { method: "DELETE" }),
+  },
+
+  collaborators: {
+    dashboard: () =>
+      request<{
+        stats: import("./types").CollaboratorDashboardStats;
+        recentActivities: Array<
+          import("./types").CollaboratorActivity & {
+            collaborator: { id: string; full_name: string } | null;
+          }
+        >;
+      }>("/api/collaborators/dashboard"),
+    list: () => request<{ collaborators: import("./types").Collaborator[] }>("/api/collaborators"),
+    get: (id: string) =>
+      request<{
+        collaborator: import("./types").Collaborator;
+        products: Array<{ product_id: string; product: import("./types").Product | null }>;
+        discounts: Array<
+          import("./types").Discount & {
+            products: Array<
+              Pick<import("./types").Product, "id" | "name" | "image_url" | "image_urls">
+            >;
+          }
+        >;
+        activities: import("./types").CollaboratorActivity[];
+      }>(`/api/collaborators/${id}`),
+    create: (
+      data: Omit<import("./types").Collaborator, "id" | "created_at" | "updated_at"> & {
+        product_ids: string[];
+      },
+    ) =>
+      request<{ collaborator: import("./types").Collaborator }>("/api/collaborators", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    update: (
+      id: string,
+      data: Partial<Omit<import("./types").Collaborator, "id" | "created_at" | "updated_at">> & {
+        product_ids?: string[];
+      },
+    ) =>
+      request<{ collaborator: import("./types").Collaborator }>(`/api/collaborators/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    addActivity: (
+      id: string,
+      data: {
+        activity_type: import("./types").CollaboratorActivity["activity_type"];
+        title: string;
+        description?: string | null;
+        occurred_at?: string;
+      },
+    ) =>
+      request<{ activity: import("./types").CollaboratorActivity }>(
+        `/api/collaborators/${id}/activities`,
+        { method: "POST", body: JSON.stringify(data) },
+      ),
+    sendEmail: (
+      id: string,
+      data: {
+        subject: string;
+        heading: string;
+        body: string;
+        productIds: string[];
+        promoCodeIds: string[];
+      },
+    ) =>
+      request<{ ok: true; activityRecorded: boolean }>(`/api/collaborators/${id}/email`, {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    delete: (id: string) => request<{ ok: true }>(`/api/collaborators/${id}`, { method: "DELETE" }),
   },
 };
 

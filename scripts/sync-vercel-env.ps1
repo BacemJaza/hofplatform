@@ -74,12 +74,18 @@ $supabaseUrl = $platformEnv["SUPABASE_URL"]
 if (-not $supabaseUrl) { $supabaseUrl = $adminEnv["SUPABASE_URL"] }
 if (-not $supabaseUrl) { throw "Missing SUPABASE_URL in .env or admin/.env" }
 
+$checkoutEmailSecret = $platformEnv["CHECKOUT_EMAIL_SECRET"]
+if (-not $checkoutEmailSecret) {
+    throw "Missing CHECKOUT_EMAIL_SECRET in the root .env. Use the same value for the storefront and Supabase Edge Function."
+}
+
 Add-VercelEnv -ProjectDir "." -Vars @{
     "VITE_SUPABASE_URL"             = $platformEnv["VITE_SUPABASE_URL"]
     "VITE_SUPABASE_PUBLISHABLE_KEY" = $platformEnv["VITE_SUPABASE_PUBLISHABLE_KEY"]
     "SUPABASE_URL"                  = $supabaseUrl
     "SUPABASE_PUBLISHABLE_KEY"      = $publishable
     "SUPABASE_SERVICE_ROLE_KEY"     = $serviceRole
+    "CHECKOUT_EMAIL_SECRET"         = $checkoutEmailSecret
     "HOF_API_KEY"                   = $platformEnv["HOF_API_KEY"]
     "OWNER_NOTIFICATION_EMAIL"      = $platformEnv["OWNER_NOTIFICATION_EMAIL"]
 }
@@ -90,7 +96,7 @@ $adminAccessCode = if ($env:ADMIN_ACCESS_CODE) {
 } elseif ($adminEnv["ADMIN_ACCESS_CODE"]) {
     $adminEnv["ADMIN_ACCESS_CODE"]
 } else {
-    "houseofflags-admin"
+    throw "Missing ADMIN_ACCESS_CODE in the environment or admin/.env. Refusing to configure a default admin credential."
 }
 
 $sessionSecret = if ($env:SESSION_SECRET) {
@@ -98,7 +104,14 @@ $sessionSecret = if ($env:SESSION_SECRET) {
 } elseif ($adminEnv["SESSION_SECRET"]) {
     $adminEnv["SESSION_SECRET"]
 } else {
-    [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+    throw "Missing SESSION_SECRET in the environment or admin/.env. Refusing to rotate the admin signing key."
+}
+
+if ($adminAccessCode.Length -lt 24) {
+    throw "ADMIN_ACCESS_CODE must be at least 24 characters. Refusing to deploy a weak admin credential."
+}
+if ($sessionSecret.Length -lt 32) {
+    throw "SESSION_SECRET must be at least 32 characters. Refusing to deploy a weak session signing key."
 }
 
 Add-VercelEnv -ProjectDir "admin" -Vars @{
@@ -113,4 +126,3 @@ Write-Host "Done. Redeploy both projects:"
 Write-Host "  cd . && vercel deploy --prod --yes --scope $scope"
 Write-Host "  cd admin && vercel deploy --prod --yes --scope $scope"
 Write-Host ""
-Write-Host "Admin login access code: $adminAccessCode"

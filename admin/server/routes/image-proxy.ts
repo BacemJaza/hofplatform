@@ -5,35 +5,38 @@ import { env } from "../env";
 export const imageProxyRouter = Router();
 imageProxyRouter.use(requireAuth);
 
-const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
-const BLOCKED_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]"]);
+function isAllowedExternalImage(url: URL): boolean {
+  if (url.username || url.password) return false;
+  if (url.hostname === "i.postimg.cc") {
+    return url.protocol === "https:" && !url.port;
+  }
+
+  const supabaseOrigin = new URL(env.supabaseUrl).origin;
+  return (
+    url.origin === supabaseOrigin &&
+    url.pathname.startsWith("/storage/v1/object/public/") &&
+    (!env.isProduction || url.protocol === "https:")
+  );
+}
 
 function resolveImageUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-    try {
-      const parsed = new URL(trimmed);
-      if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) return null;
-      if (env.isProduction && BLOCKED_HOSTS.has(parsed.hostname)) return null;
+  try {
+    if (trimmed.startsWith("/")) {
+      const base = new URL(env.storefrontUrl);
+      const parsed = new URL(trimmed, base);
+      if (parsed.origin !== base.origin) return null;
+      if (env.isProduction && parsed.protocol !== "https:") return null;
       return parsed.toString();
-    } catch {
-      return null;
     }
-  }
 
-  if (trimmed.startsWith("/")) {
-    const base = env.storefrontUrl;
-    if (!base) return null;
-    try {
-      return new URL(trimmed, base.endsWith("/") ? base : `${base}/`).toString();
-    } catch {
-      return null;
-    }
+    const parsed = new URL(trimmed);
+    return isAllowedExternalImage(parsed) ? parsed.toString() : null;
+  } catch {
+    return null;
   }
-
-  return null;
 }
 
 imageProxyRouter.get("/", async (req, res) => {
@@ -48,6 +51,7 @@ imageProxyRouter.get("/", async (req, res) => {
   try {
     const response = await fetch(resolved, {
       headers: { Accept: "image/*" },
+      redirect: "error",
       signal: AbortSignal.timeout(30_000),
     });
 

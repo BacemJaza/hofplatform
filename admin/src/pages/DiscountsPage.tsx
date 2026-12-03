@@ -121,12 +121,12 @@ export function DiscountsPage() {
       {filtered.length === 0 ? (
         <EmptyState message="No discounts found." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th className="px-4 py-3 font-medium">Promo code</th>
-                <th className="px-4 py-3 font-medium">Discount %</th>
+                <th className="px-4 py-3 font-medium">Discount</th>
                 <th className="px-4 py-3 font-medium">Times used</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Updated</th>
@@ -137,12 +137,20 @@ export function DiscountsPage() {
               {filtered.map((discount) => (
                 <tr key={discount.id} className="hover:bg-background/40">
                   <td className="px-4 py-3 font-mono text-sm font-medium">{discount.code}</td>
-                  <td className="px-4 py-3">{discount.discount_percent}%</td>
-                  <td className="px-4 py-3">{discount.usage_count}</td>
+                  <td className="px-4 py-3">
+                    {discount.discount_value}
+                    {discount.discount_type === "percentage" ? "%" : " TND"}
+                  </td>
+                  <td className="px-4 py-3">
+                    {discount.usage_count} / {discount.usage_limit ?? "Unlimited"}
+                  </td>
                   <td className="px-4 py-3">
                     <Badge tone={discount.is_active ? "success" : "neutral"}>
                       {discount.is_active ? "Active" : "Inactive"}
                     </Badge>
+                    <span className="ml-2 text-xs text-muted">
+                      {discount.is_public ? "Public" : "Private"}
+                    </span>
                   </td>
                   <td className="px-4 py-3 text-xs text-muted">{formatDate(discount.updated_at)}</td>
                   <td className="px-4 py-3">

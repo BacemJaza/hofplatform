@@ -1,24 +1,36 @@
 import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import type { Product } from "@/lib/products";
-import { discountedPrice, pickHoverImage, productImages } from "@/lib/products";
+import { discountedPrice, type Product } from "@/lib/products";
+import { formatCategoryLabel, pickHoverImage, productImages } from "@/lib/products";
 import { formatTND } from "@/lib/price";
 import { useT } from "@/hooks/use-language";
 import { ProductImage } from "@/components/product-image";
+import { ProductSaleBadge } from "@/components/product-sale-badge";
 
 export function ProductCard({
   product,
   index,
   comingSoon = false,
+  publicDiscountPercent = 0,
 }: {
   product: Product;
   index: number;
   comingSoon?: boolean;
+  publicDiscountPercent?: number;
 }) {
   const t = useT();
   const images = productImages(product);
   const [displaySrc, setDisplaySrc] = useState(images[0] ?? product.image);
   const hoverSrcRef = useRef<string | null>(null);
+  const salePrice = discountedPrice(
+    discountedPrice(product.price, product.discount_percent),
+    publicDiscountPercent,
+  );
+  const basePrice = Number(product.price) || 0;
+  const hasSale = salePrice < basePrice;
+  const saleDiscountPercent = hasSale
+    ? Math.round(((basePrice - salePrice) / basePrice) * 100)
+    : 0;
 
   const onEnter = () => {
     if (comingSoon) return;
@@ -41,7 +53,7 @@ export function ProductCard({
       >
         <ProductImage
           src={displaySrc}
-          alt={`${product.name} fabric flag hanging on a wall`}
+          alt={t("product.imageAlt").replace("{name}", product.name)}
           loading={index === 0 ? "eager" : "lazy"}
           fetchPriority={index === 0 ? "high" : "auto"}
           sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
@@ -68,15 +80,15 @@ export function ProductCard({
 
         {!comingSoon && (
           <>
-            <div className="absolute left-4 top-4 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+            <div className="absolute left-4 top-4 text-xs uppercase tracking-[0.2em] text-muted-foreground">
               /0{product.slug.length % 7}
             </div>
-            <div className="absolute right-4 top-4 text-[10px] uppercase tracking-[0.3em] ember-text">
-              ● Limited
+            <div className="absolute right-4 top-4 text-xs uppercase tracking-[0.2em] ember-text">
+              ● {t("product.limited")}
             </div>
-            {product.discount_percent > 0 && (
-              <div className="absolute bottom-4 left-4 bg-ember px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-background">
-                {product.discount_percent}% off
+            {hasSale && (
+              <div className="absolute bottom-4 left-4">
+                <ProductSaleBadge discountPercent={saleDiscountPercent} />
               </div>
             )}
           </>
@@ -87,24 +99,24 @@ export function ProductCard({
           <h3 className={`font-display text-lg sm:text-xl ${comingSoon ? "text-muted-foreground" : ""}`}>
             {comingSoon ? "—" : product.name}
           </h3>
-          <p className="mt-1 text-[10px] uppercase tracking-[0.25em] text-muted-foreground sm:text-[11px]">
-            {comingSoon ? t("drop.comingSoon") : product.label}
+          <p className="mt-1 text-xs uppercase tracking-[0.2em] text-muted-foreground">
+            {comingSoon ? (
+              t("drop.comingSoon")
+            ) : (
+              <span className="normal-case">{formatCategoryLabel(product.label)}</span>
+            )}
           </p>
         </div>
-        <div className={`text-right font-display text-base transition-colors sm:text-lg ${
+        <p className={`flex flex-wrap items-baseline gap-2 font-display text-base transition-colors sm:text-lg ${
           comingSoon ? "text-muted-foreground/50" : "text-muted-foreground group-hover:text-foreground"
         }`}>
-          {comingSoon ? "—" : product.discount_percent > 0 ? (
+          {comingSoon ? "—" : hasSale ? (
             <>
-              <span className="block text-xs text-muted-foreground line-through">
-                {formatTND(product.price)}
-              </span>
-              <span className="text-foreground">
-                {formatTND(discountedPrice(product.price, product.discount_percent))}
-              </span>
+              <span className="text-xs line-through">{formatTND(product.price)}</span>
+              <span className="ember-text">{formatTND(salePrice)}</span>
             </>
           ) : formatTND(product.price)}
-        </div>
+        </p>
       </div>
     </>
   );

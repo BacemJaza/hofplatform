@@ -4,7 +4,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const FROM_EMAIL = "houseofflagstn@gmail.com";
 
-const SUBJECT = "HOUSE OF FLAGS — Order confirmed";
+const SUBJECT = "Order received — HOUSE OF FLAGS";
 
 
 
@@ -20,36 +20,29 @@ const EMBER = "#d96a3a";
 
 
 
-const corsHeaders = {
-
-  "Access-Control-Allow-Origin": "*",
-
-  "Access-Control-Allow-Headers":
-
-    "authorization, x-client-info, apikey, content-type",
-
-};
-
-
-
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
-
   return new Response(JSON.stringify(body), {
-
     status,
-
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-
+    headers: { "Content-Type": "application/json" },
   });
-
 }
 
+function timingSafeEqual(left: string, right: string): boolean {
+  const encoder = new TextEncoder();
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  let difference = leftBytes.length ^ rightBytes.length;
+  const length = Math.max(leftBytes.length, rightBytes.length);
 
+  for (let index = 0; index < length; index += 1) {
+    difference |= (leftBytes[index] ?? 0) ^ (rightBytes[index] ?? 0);
+  }
+
+  return difference === 0;
+}
 
 function getRequiredSecret(name: string): string {
-
   const value = Deno.env.get(name);
-
   if (!value) {
 
     throw new Error(`Missing secret: ${name}`);
@@ -120,7 +113,7 @@ function shell(inner: string): string {
 
               <td style="padding:24px 32px;border-top:1px solid ${HAIRLINE};font-size:10px;letter-spacing:0.4em;text-transform:uppercase;color:${MUTED};font-family:Helvetica,Arial,sans-serif;">
 
-                Shipped from Tunis · No restocks
+                Thank you for choosing HOUSE OF FLAGS.
 
               </td>
 
@@ -145,35 +138,44 @@ function shell(inner: string): string {
 function buildPlainTextBody(
   customerName: string,
   discountActivated: boolean,
+  hasPreOrderItems: boolean,
   promoCode: string,
 ): string {
 
   return [
 
     "HOUSE OF FLAGS",
-    "Order confirmed",
+    "Order received",
     "",
-    "# Thank you for your order!",
+    "# Thank you for your order.",
     "",
     `Hello ${customerName},`,
 
     "",
 
-    "Your order has been received successfully. 🎉",
+    "We have received your order request.",
 
     "",
 
+    ...(hasPreOrderItems
+      ? [
+          "This order includes pre-order items. They are not in stock or reserved yet.",
+          "They will be fulfilled after restocking; no delivery date is currently available.",
+          "",
+        ]
+      : []),
+
     ...(discountActivated
-      ? [`Discount code ${promoCode} was activated on your order.`, ""]
+      ? [`Discount code ${promoCode} was applied to your order.`, ""]
       : []),
 
     "",
 
-    "We'll contact you shortly to confirm the details and next steps.",
+    "Our team will contact you shortly to confirm payment and delivery.",
 
     "",
 
-    "Thank you for choosing Us.",
+    "Thank you for choosing HOUSE OF FLAGS.",
 
     "House of Flags",
 
@@ -186,6 +188,7 @@ function buildPlainTextBody(
 function buildHtmlBody(
   customerName: string,
   discountActivated: boolean,
+  hasPreOrderItems: boolean,
   promoCode: string,
 ): string {
 
@@ -195,7 +198,7 @@ function buildHtmlBody(
 
       <td style="padding:32px;">
 
-        <div style="font-size:10px;letter-spacing:0.5em;text-transform:uppercase;color:${EMBER};font-family:Helvetica,Arial,sans-serif;margin-bottom:16px;">Checkout complete</div>
+        <div style="font-size:10px;letter-spacing:0.5em;text-transform:uppercase;color:${EMBER};font-family:Helvetica,Arial,sans-serif;margin-bottom:16px;">Order received</div>
 
         <h1 style="margin:0 0 24px 0;font-size:34px;line-height:1.05;font-weight:normal;color:${FG};">
 
@@ -211,15 +214,23 @@ function buildHtmlBody(
 
         <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:${FG};">
 
-          Your order has been received successfully. 🎉
+          We have received your order request.
 
         </p>
+
+        ${
+          hasPreOrderItems
+            ? `<p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:${EMBER};">
+          This order includes pre-order items. They are not in stock or reserved yet. They will be fulfilled after restocking; no delivery date is currently available.
+        </p>`
+            : ""
+        }
 
         <div style="border-left:3px solid ${EMBER};padding:16px 0 16px 20px;margin:0 0 24px 0;">
 
           <p style="margin:0;font-size:14px;line-height:1.65;color:${FG};">
 
-            We'll contact you shortly to confirm the details and next steps.
+            Our team will contact you shortly to confirm payment and delivery.
 
           </p>
 
@@ -228,14 +239,14 @@ function buildHtmlBody(
         ${
           discountActivated
             ? `<p style="margin:0 0 24px 0;font-size:14px;line-height:1.65;color:${EMBER};">
-          Discount code <strong>${escape(promoCode)}</strong> was activated on your order.
+          Discount code <strong>${escape(promoCode)}</strong> was applied to your order.
         </p>`
             : ""
         }
 
         <p style="margin:0 0 28px 0;font-size:14px;line-height:1.65;color:${MUTED};">
 
-          Thank you for choosing Us.
+          Thank you for choosing HOUSE OF FLAGS.
 
         </p>
 
@@ -309,6 +320,15 @@ async function getGoogleAccessToken(): Promise<string> {
 
 
 
+function encodeSubjectHeader(subject: string): string {
+  const bytes = new TextEncoder().encode(subject);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return `=?UTF-8?B?${btoa(binary)}?=`;
+}
+
 function encodeRawEmail(
 
   to: string,
@@ -329,7 +349,7 @@ function encodeRawEmail(
 
     `To: ${to}`,
 
-    `Subject: ${subject}`,
+    `Subject: ${encodeSubjectHeader(subject)}`,
 
     "MIME-Version: 1.0",
 
@@ -438,22 +458,19 @@ async function sendViaGmail(
 
 
 Deno.serve(async (req) => {
-
-  if (req.method === "OPTIONS") {
-
-    return new Response("ok", { headers: corsHeaders });
-
-  }
-
-
-
   if (req.method !== "POST") {
-
     return jsonResponse({ error: "Method not allowed" }, 405);
-
   }
 
-
+  const callerSecret = Deno.env.get("CHECKOUT_EMAIL_SECRET");
+  if (!callerSecret) {
+    console.error("CHECKOUT_EMAIL_SECRET is not configured");
+    return jsonResponse({ error: "Email service unavailable" }, 503);
+  }
+  const providedSecret = req.headers.get("x-checkout-email-secret") ?? "";
+  if (!timingSafeEqual(providedSecret, callerSecret)) {
+    return jsonResponse({ error: "Unauthorized" }, 401);
+  }
 
   try {
 
@@ -468,6 +485,7 @@ Deno.serve(async (req) => {
 
 
     const discountActivated = payload.discountActivated === true;
+    const hasPreOrderItems = payload.hasPreOrderItems === true;
     const promoCode =
       typeof payload.promoCode === "string" ? payload.promoCode.trim() : "";
 
@@ -490,10 +508,16 @@ Deno.serve(async (req) => {
     const plainBody = buildPlainTextBody(
       customerName,
       discountActivated,
+      hasPreOrderItems,
       promoCode,
     );
 
-    const htmlBody = buildHtmlBody(customerName, discountActivated, promoCode);
+    const htmlBody = buildHtmlBody(
+      customerName,
+      discountActivated,
+      hasPreOrderItems,
+      promoCode,
+    );
 
     await sendViaGmail(accessToken, email, SUBJECT, plainBody, htmlBody);
 
@@ -512,5 +536,4 @@ Deno.serve(async (req) => {
   }
 
 });
-
 

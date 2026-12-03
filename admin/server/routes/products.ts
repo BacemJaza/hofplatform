@@ -31,6 +31,7 @@ const productSchema = z
     tags: z.array(z.string().trim().min(1).max(60)).default([]),
     is_active: z.boolean().default(false),
     status: productStatusSchema.optional(),
+    scheduled_activation_at: z.string().datetime({ offset: true }).nullable().optional(),
     support_enabled: z.boolean().default(false),
     support_name: z.string().trim().max(120).nullable().optional(),
     support_price_eur: z.coerce.number().min(0).max(99999).nullable().optional(),
@@ -71,6 +72,8 @@ const productSchema = z
       tags: data.tags,
       is_active: data.status ? data.status !== "inactive" : data.is_active,
       status: data.status ?? (data.is_active ? "active" : "inactive"),
+      scheduled_activation_at:
+        data.status === "coming_soon" ? (data.scheduled_activation_at ?? null) : null,
       support_enabled,
       support_name: support_enabled ? data.support_name!.trim() : null,
       support_price_eur: support_enabled ? Number(data.support_price_eur) : null,
@@ -92,6 +95,7 @@ const productUpdateSchema = z
     tags: z.array(z.string().trim().min(1).max(60)).optional(),
     is_active: z.boolean().optional(),
     status: productStatusSchema.optional(),
+    scheduled_activation_at: z.string().datetime({ offset: true }).nullable().optional(),
     support_enabled: z.boolean().optional(),
     support_name: z.string().trim().max(120).nullable().optional(),
     support_price_eur: z.coerce.number().min(0).max(99999).nullable().optional(),
@@ -121,8 +125,10 @@ const productUpdateSchema = z
     }
     if (data.status) {
       next.is_active = data.status !== "inactive";
+      if (data.status !== "coming_soon") next.scheduled_activation_at = null;
     } else if (data.is_active !== undefined) {
       next.status = data.is_active ? "active" : "inactive";
+      next.scheduled_activation_at = null;
     }
     return next;
   });
@@ -219,6 +225,7 @@ productsRouter.patch("/:id/active", async (req, res) => {
     .update({
       is_active: parsed.data.is_active,
       status: parsed.data.is_active ? "active" : "inactive",
+      scheduled_activation_at: null,
     })
     .eq("id", req.params.id)
     .select("*")
@@ -247,6 +254,7 @@ productsRouter.patch("/:id/status", async (req, res) => {
     .update({
       status: parsed.data.status,
       is_active: parsed.data.status !== "inactive",
+      ...(parsed.data.status === "coming_soon" ? {} : { scheduled_activation_at: null }),
     })
     .eq("id", req.params.id)
     .select("*")
@@ -270,7 +278,13 @@ productsRouter.delete("/:id", async (req, res) => {
     .eq("id", req.params.id);
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    const linkedToPromoEligibility =
+      error.code === "23503" && error.message.includes("discount_products");
+    res.status(linkedToPromoEligibility ? 409 : 500).json({
+      error: linkedToPromoEligibility
+        ? "This product is used by a promo code's product eligibility. Remove it from that promo code before deleting the product."
+        : error.message,
+    });
     return;
   }
   if (!count) {

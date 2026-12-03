@@ -4,8 +4,10 @@ import appCss from "../styles.css?url";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { CartDrawer } from "@/components/cart-drawer";
+import { PublicCampaignBanner } from "@/components/public-campaign-banner";
 import { Toaster } from "@/components/ui/sonner";
 import { useT } from "@/hooks/use-language";
+import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 
 function NotFoundComponent() {
   const t = useT();
@@ -31,6 +33,9 @@ function NotFoundComponent() {
 }
 
 export const Route = createRootRoute({
+  loader: async () => ({
+    publicDiscount: await getActivePublicDiscount(),
+  }),
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -100,16 +105,33 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
+  const { publicDiscount } = Route.useLoaderData();
+  const topBarStyle = {
+    "--topbar-height": publicDiscount ? "36px" : "0px",
+  } as React.CSSProperties;
+
   return (
-    <>
+    <div style={topBarStyle}>
       <div className="grain" aria-hidden="true" />
+      {publicDiscount && (
+        <PublicCampaignBanner
+          discountPercent={publicDiscount.discountValue}
+          expiresAt={publicDiscount.expiresAt}
+          promoName={publicDiscount.code}
+        />
+      )}
       <SiteHeader />
       <main className="min-h-screen">
         <Outlet />
       </main>
       <SiteFooter />
-      <CartDrawer />
+      <CartDrawer publicDiscountPercent={publicDiscount?.discountValue ?? 0} />
       <Toaster position="bottom-right" />
-    </>
+      <Toaster
+        id="cart-feedback"
+        position="top-center"
+        offset={{ top: "calc(var(--topbar-height, 0px) + 72px)" }}
+      />
+    </div>
   );
 }

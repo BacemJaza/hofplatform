@@ -308,6 +308,13 @@ Indexes created on:
 
 ---
 
+## Security Configuration
+
+- Apply `supabase/migrations/20261123190000_add_atomic_order_stock_decrement.sql` so order insertion and stock deduction run in one database transaction.
+- Apply `supabase/migrations/20261123191000_add_admin_login_rate_limit.sql` before deploying the admin API; login attempts are limited to five per client address per 15-minute window using shared database state.
+- Put a high-entropy `CHECKOUT_EMAIL_SECRET` in the root `.env`, set the same value as a Supabase Edge Function secret (`supabase secrets set CHECKOUT_EMAIL_SECRET=<value> --project-ref ernfsjeedocpzmnlshqt`), then run `scripts/sync-vercel-env.ps1` to add it to the storefront server environment. Checkout confirmation email requests fail closed without it.
+- Admin sessions now expire after 12 hours. The shared access code remains a single credential; use individual accounts and MFA as a follow-up hardening step.
+
 ## 📚 Documentation Files
 
 1. **MODIFIED_FILES_COMPLETE_LIST.md**

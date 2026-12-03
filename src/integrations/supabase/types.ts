@@ -73,6 +73,7 @@ export type Database = {
           is_active: boolean
           quantity: number
           status: "active" | "inactive" | "coming_soon"
+          scheduled_activation_at: string | null
           label: string
           name: string
           price_eur: number
@@ -95,6 +96,7 @@ export type Database = {
           is_active?: boolean
           quantity?: number
           status?: "active" | "inactive" | "coming_soon"
+          scheduled_activation_at?: string | null
           label: string
           name: string
           price_eur: number
@@ -117,6 +119,7 @@ export type Database = {
           is_active?: boolean
           quantity?: number
           status?: "active" | "inactive" | "coming_soon"
+          scheduled_activation_at?: string | null
           label?: string
           name?: string
           price_eur?: number
@@ -209,12 +212,103 @@ export type Database = {
         }
         Relationships: []
       }
+      pre_orders: {
+        Row: {
+          address: string
+          city: string
+          created_at: string
+          currency: string
+          customer_name: string
+          delivery_fee: number
+          email: string
+          id: string
+          items: Json
+          notes: string | null
+          phone: string
+          pre_order_ref: string
+          status: string
+          total: number
+        }
+        Insert: {
+          address: string
+          city: string
+          created_at?: string
+          currency?: string
+          customer_name: string
+          delivery_fee?: number
+          email: string
+          id?: string
+          items?: Json
+          notes?: string | null
+          phone: string
+          pre_order_ref: string
+          status?: string
+          total: number
+        }
+        Update: {
+          address?: string
+          city?: string
+          created_at?: string
+          currency?: string
+          customer_name?: string
+          delivery_fee?: number
+          email?: string
+          id?: string
+          items?: Json
+          notes?: string | null
+          phone?: string
+          pre_order_ref?: string
+          status?: string
+          total?: number
+        }
+        Relationships: []
+      }
+      discount_products: {
+        Row: {
+          created_at: string
+          discount_id: string
+          product_id: string
+        }
+        Insert: {
+          created_at?: string
+          discount_id: string
+          product_id: string
+        }
+        Update: {
+          created_at?: string
+          discount_id?: string
+          product_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "discount_products_discount_id_fkey"
+            columns: ["discount_id"]
+            isOneToOne: false
+            referencedRelation: "discounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "discount_products_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       discounts: {
         Row: {
           id: string
           code: string
+          discount_type: "percentage" | "fixed"
+          discount_value: number
           discount_percent: number
           usage_count: number
+          starts_at: string | null
+          expires_at: string | null
+          usage_limit: number | null
+          max_uses_per_customer: number | null
+          collaborator_id: string | null
           is_active: boolean
           created_at: string
           updated_at: string
@@ -222,8 +316,15 @@ export type Database = {
         Insert: {
           id?: string
           code: string
+          discount_type?: "percentage" | "fixed"
+          discount_value: number
           discount_percent: number
           usage_count?: number
+          starts_at?: string | null
+          expires_at?: string | null
+          usage_limit?: number | null
+          max_uses_per_customer?: number | null
+          collaborator_id?: string | null
           is_active?: boolean
           created_at?: string
           updated_at?: string
@@ -231,8 +332,15 @@ export type Database = {
         Update: {
           id?: string
           code?: string
+          discount_type?: "percentage" | "fixed"
+          discount_value?: number
           discount_percent?: number
           usage_count?: number
+          starts_at?: string | null
+          expires_at?: string | null
+          usage_limit?: number | null
+          max_uses_per_customer?: number | null
+          collaborator_id?: string | null
           is_active?: boolean
           created_at?: string
           updated_at?: string
@@ -247,6 +355,23 @@ export type Database = {
       increment_discount_usage: {
         Args: { discount_id: string }
         Returns: undefined
+      }
+      create_order_with_discount: {
+        Args: {
+          p_order: Json
+          p_discount_id: string
+          p_subtotal: number
+          p_delivery_fee: number
+        }
+        Returns: Json
+      }
+      set_discount_products: {
+        Args: { p_discount_id: string; p_product_ids: string[] }
+        Returns: undefined
+      }
+      consume_public_submission_attempt: {
+        Args: { p_client_hash: string; p_scope: string }
+        Returns: { allowed: boolean; retry_after_seconds: number }[]
       }
     }
     Enums: {

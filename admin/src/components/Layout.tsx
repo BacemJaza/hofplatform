@@ -6,6 +6,7 @@ const nav = [
   { to: "/products", label: "Products" },
   { to: "/orders", label: "Orders" },
   { to: "/discounts", label: "Discounts" },
+  { to: "/collaborators", label: "Collaborators" },
   {
     to: "/sales",
     label: "Sales",
@@ -26,20 +27,20 @@ export function Layout() {
   };
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="flex w-56 shrink-0 flex-col bg-sidebar text-sidebar-fg">
+    <div className="flex min-h-screen flex-col md:flex-row">
+      <aside className="flex shrink-0 flex-col bg-sidebar text-sidebar-fg md:w-56">
         <div className="border-b border-white/10 px-4 py-5">
           <p className="text-[10px] uppercase tracking-[0.3em] text-sidebar-fg/50">Admin</p>
           <p className="mt-1 text-sm font-semibold">HOUSE OF FLAGS</p>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3">
+        <nav className="grid flex-none grid-cols-2 gap-1 p-3 md:block md:flex-1 md:space-y-1">
           {nav.map((item) => (
             <div key={item.to}>
               <NavLink
                 to={item.to}
                 className={({ isActive }) =>
-                  `block rounded-md px-3 py-2 text-sm transition-colors ${
+                  `block whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors ${
                     isActive
                       ? "bg-white/10 text-sidebar-fg"
                       : "text-sidebar-fg/75 hover:bg-white/5 hover:text-sidebar-fg"
@@ -67,14 +68,14 @@ export function Layout() {
           ))}
         </nav>
 
-        <div className="border-t border-white/10 p-3">
+        <div className="border-t border-white/10 p-3 md:mt-auto">
           <Button variant="sidebar" onClick={onLogout}>
             Log out
           </Button>
         </div>
       </aside>
 
-      <main className="flex-1 overflow-auto p-6 md:p-8">
+      <main className="min-w-0 flex-1 overflow-auto p-4 sm:p-6 md:p-8">
         <Outlet />
       </main>
     </div>

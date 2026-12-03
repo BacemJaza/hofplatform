@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sendFeedbackEmail } from "@/server/notifications.server";
+import { enforcePublicSubmissionRateLimit } from "@/server/public-submission-rate-limit.server";
 
 const feedbackSchema = z.object({
   full_name: z.string().trim().min(1).max(120),
@@ -11,6 +13,10 @@ const feedbackSchema = z.object({
 export const submitFeedback = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => feedbackSchema.parse(input))
   .handler(async ({ data }) => {
+    if (!(await enforcePublicSubmissionRateLimit("contact"))) {
+      return { ok: false as const, error: "Too many messages. Please try again later." };
+    }
+
     try {
       const { error } = await supabaseAdmin.from("contact_messages").insert({
         full_name: data.full_name,
@@ -21,8 +27,7 @@ export const submitFeedback = createServerFn({ method: "POST" })
       if (error) {
         console.error("submitFeedback insert failed:", error.message);
         const misconfigured =
-          error.message.includes("not configured") ||
-          error.message.includes("Missing Supabase");
+          error.message.includes("not configured") || error.message.includes("Missing Supabase");
         return {
           ok: false as const,
           error: misconfigured
@@ -43,13 +48,13 @@ export const submitFeedback = createServerFn({ method: "POST" })
       };
     }
 
-    // Resend owner notification disabled for now.
-    // try {
-    //   const { sendFeedbackEmail } = await import("../server/notifications.server");
-    //   await sendFeedbackEmail(data);
-    // } catch (mailErr) {
-    //   console.error("sendFeedbackEmail threw:", mailErr);
-    // }
+    let ownerEmailSent = false;
+    try {
+      ({ ownerEmailSent } = await sendFeedbackEmail(data));
+    } catch (mailErr) {
+      const message = mailErr instanceof Error ? mailErr.message : "Unknown email error";
+      console.error("submitFeedback email notification failed:", message);
+    }
 
-    return { ok: true as const };
+    return { ok: true as const, ownerEmailSent };
   });

@@ -5,11 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // server/routes/auth.ts
+import { createHmac } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-
-// server/auth.ts
-import crypto from "node:crypto";
 
 // server/env.ts
 import "dotenv/config";
@@ -55,9 +53,16 @@ var env = {
   isProduction: process.env.NODE_ENV === "production"
 };
 
+// server/supabase.ts
+import { createClient } from "@supabase/supabase-js";
+var supabase = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
+  auth: { persistSession: false, autoRefreshToken: false }
+});
+
 // server/auth.ts
+import crypto from "node:crypto";
 var COOKIE_NAME = "hof_admin_session";
-var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
+var SESSION_TTL_MS = 12 * 60 * 60 * 1e3;
 function sign(payload) {
   return crypto.createHmac("sha256", env.sessionSecret).update(payload).digest("hex");
 }
@@ -105,7 +110,33 @@ function checkAccessCode(code) {
 
 // server/routes/auth.ts
 var authRouter = Router();
-authRouter.post("/login", (req, res) => {
+function getClientHash(req) {
+  const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+  return createHmac("sha256", env.sessionSecret).update(clientIp).digest("hex");
+}
+async function limitLoginAttempts(req, res, next) {
+  const { data, error } = await supabase.rpc("consume_admin_login_attempt", {
+    p_client_hash: getClientHash(req)
+  });
+  if (error) {
+    console.error("Admin login rate-limit check failed:", error.message);
+    res.status(503).json({ error: "Login is temporarily unavailable." });
+    return;
+  }
+  const attempt = Array.isArray(data) ? data[0] : null;
+  if (!attempt || typeof attempt.allowed !== "boolean" || typeof attempt.retry_after_seconds !== "number") {
+    console.error("Admin login rate-limit check returned an invalid response.");
+    res.status(503).json({ error: "Login is temporarily unavailable." });
+    return;
+  }
+  if (!attempt.allowed) {
+    res.setHeader("Retry-After", String(attempt.retry_after_seconds));
+    res.status(429).json({ error: "Too many login attempts. Try again later." });
+    return;
+  }
+  next();
+}
+authRouter.post("/login", limitLoginAttempts, async (req, res) => {
   const parsed = z.object({ code: z.string().min(1) }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Access code is required." });
@@ -113,6 +144,14 @@ authRouter.post("/login", (req, res) => {
   }
   if (!checkAccessCode(parsed.data.code)) {
     res.status(401).json({ error: "Invalid access code." });
+    return;
+  }
+  const { error } = await supabase.rpc("clear_admin_login_attempts", {
+    p_client_hash: getClientHash(req)
+  });
+  if (error) {
+    console.error("Admin login rate-limit reset failed:", error.message);
+    res.status(503).json({ error: "Login is temporarily unavailable." });
     return;
   }
   setSessionCookie(res);
@@ -130,14 +169,6 @@ authRouter.get("/me", (req, res) => {
 // server/routes/products.ts
 import { Router as Router2 } from "express";
 import { z as z2 } from "zod";
-
-// server/supabase.ts
-import { createClient } from "@supabase/supabase-js";
-var supabase = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
-  auth: { persistSession: false, autoRefreshToken: false }
-});
-
-// server/routes/products.ts
 var productsRouter = Router2();
 productsRouter.use(requireAuth);
 var slugSchema = z2.string().trim().min(1).max(60).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug must be lowercase kebab-case.");
@@ -157,6 +188,7 @@ var productSchema = z2.object({
   tags: z2.array(z2.string().trim().min(1).max(60)).default([]),
   is_active: z2.boolean().default(false),
   status: productStatusSchema.optional(),
+  scheduled_activation_at: z2.string().datetime({ offset: true }).nullable().optional(),
   support_enabled: z2.boolean().default(false),
   support_name: z2.string().trim().max(120).nullable().optional(),
   support_price_eur: z2.coerce.number().min(0).max(99999).nullable().optional()
@@ -195,6 +227,7 @@ var productSchema = z2.object({
     tags: data.tags,
     is_active: data.status ? data.status !== "inactive" : data.is_active,
     status: data.status ?? (data.is_active ? "active" : "inactive"),
+    scheduled_activation_at: data.status === "coming_soon" ? data.scheduled_activation_at ?? null : null,
     support_enabled,
     support_name: support_enabled ? data.support_name.trim() : null,
     support_price_eur: support_enabled ? Number(data.support_price_eur) : null
@@ -214,6 +247,7 @@ var productUpdateSchema = z2.object({
   tags: z2.array(z2.string().trim().min(1).max(60)).optional(),
   is_active: z2.boolean().optional(),
   status: productStatusSchema.optional(),
+  scheduled_activation_at: z2.string().datetime({ offset: true }).nullable().optional(),
   support_enabled: z2.boolean().optional(),
   support_name: z2.string().trim().max(120).nullable().optional(),
   support_price_eur: z2.coerce.number().min(0).max(99999).nullable().optional()
@@ -240,8 +274,10 @@ var productUpdateSchema = z2.object({
   }
   if (data.status) {
     next.is_active = data.status !== "inactive";
+    if (data.status !== "coming_soon") next.scheduled_activation_at = null;
   } else if (data.is_active !== void 0) {
     next.status = data.is_active ? "active" : "inactive";
+    next.scheduled_activation_at = null;
   }
   return next;
 });
@@ -305,7 +341,8 @@ productsRouter.patch("/:id/active", async (req, res) => {
   }
   const { data, error } = await supabase.from("products").update({
     is_active: parsed.data.is_active,
-    status: parsed.data.is_active ? "active" : "inactive"
+    status: parsed.data.is_active ? "active" : "inactive",
+    scheduled_activation_at: null
   }).eq("id", req.params.id).select("*").maybeSingle();
   if (error) {
     res.status(500).json({ error: error.message });
@@ -325,7 +362,8 @@ productsRouter.patch("/:id/status", async (req, res) => {
   }
   const { data, error } = await supabase.from("products").update({
     status: parsed.data.status,
-    is_active: parsed.data.status !== "inactive"
+    is_active: parsed.data.status !== "inactive",
+    ...parsed.data.status === "coming_soon" ? {} : { scheduled_activation_at: null }
   }).eq("id", req.params.id).select("*").maybeSingle();
   if (error) {
     res.status(500).json({ error: error.message });
@@ -340,7 +378,10 @@ productsRouter.patch("/:id/status", async (req, res) => {
 productsRouter.delete("/:id", async (req, res) => {
   const { error, count } = await supabase.from("products").delete({ count: "exact" }).eq("id", req.params.id);
   if (error) {
-    res.status(500).json({ error: error.message });
+    const linkedToPromoEligibility = error.code === "23503" && error.message.includes("discount_products");
+    res.status(linkedToPromoEligibility ? 409 : 500).json({
+      error: linkedToPromoEligibility ? "This product is used by a promo code's product eligibility. Remove it from that promo code before deleting the product." : error.message
+    });
     return;
   }
   if (!count) {
@@ -365,7 +406,8 @@ var orderItemSchema = z3.object({
   support_qty: z3.coerce.number().int().min(0).optional(),
   without_support_qty: z3.coerce.number().int().min(0).optional(),
   support_name: z3.string().trim().max(120).nullable().optional(),
-  support_unit_price_tnd: z3.coerce.number().nonnegative().optional()
+  support_unit_price_tnd: z3.coerce.number().nonnegative().optional(),
+  is_pre_order: z3.boolean().optional()
 }).refine((item) => (item.support_qty ?? (item.with_support ? item.qty : 0)) <= item.qty, {
   message: "Support quantity cannot exceed total quantity.",
   path: ["support_qty"]
@@ -523,15 +565,34 @@ preOrdersRouter.post("/:id/activate", async (req, res) => {
       currency: preOrder.currency,
       status: "confirmed"
     };
-    const { data: newOrder, error: orderError } = await supabase.from("orders").insert(orderData).select("*").single();
+    const { data: insertedOrder, error: orderError } = await supabase.from("orders").insert(orderData).select("*").single();
+    let newOrder = insertedOrder;
     if (orderError) {
-      const message = orderError.code === "23505" ? "An order with this reference already exists." : orderError.message;
-      res.status(orderError.code === "23505" ? 409 : 500).json({ error: message });
+      if (orderError.code !== "23505") {
+        res.status(500).json({ error: orderError.message });
+        return;
+      }
+      const { data: existingOrder, error: existingOrderError } = await supabase.from("orders").select("*").eq("order_ref", orderRef).maybeSingle();
+      if (existingOrderError) {
+        res.status(500).json({ error: existingOrderError.message });
+        return;
+      }
+      if (!existingOrder || existingOrder.email !== preOrder.email || JSON.stringify(existingOrder.items) !== JSON.stringify(preOrder.items)) {
+        res.status(409).json({ error: "An order with this reference already exists." });
+        return;
+      }
+      newOrder = existingOrder;
+    }
+    const { error: deleteError } = await supabase.from("pre_orders").delete().eq("id", preOrderId);
+    if (deleteError) {
+      res.status(500).json({
+        error: "Order was created, but the pre-order could not be removed. Retry activation."
+      });
       return;
     }
-    await supabase.from("pre_orders").delete().eq("id", preOrderId);
     res.json({ ok: true, order: newOrder });
   } catch (err) {
+    console.error("Pre-order activation failed:", err);
     res.status(500).json({ error: "Failed to activate pre-order." });
   }
 });
@@ -852,9 +913,9 @@ function formatAmount(value, currency) {
 function paymentStatusLabel(status) {
   return status === "paid" ? "Pay\xE9e" : "En attente";
 }
-async function fetchLogoBytes(url) {
+async function fetchLogoBytes(url2) {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url2);
     if (!res.ok) return null;
     const buffer = await res.arrayBuffer();
     return new Uint8Array(buffer);
@@ -1266,14 +1327,82 @@ discountsRouter.use(requireAuth);
 var promoCodeSchema = z7.string().trim().min(1).max(40).regex(/^[A-Za-z0-9-]+$/, "Code must contain only letters, numbers, and hyphens.").transform((value) => value.toUpperCase());
 var discountSchema = z7.object({
   code: promoCodeSchema,
-  discount_percent: z7.coerce.number().positive().max(100),
+  discount_type: z7.enum(["percentage", "fixed"]).default("percentage"),
+  discount_value: z7.coerce.number().positive(),
+  starts_at: z7.string().datetime({ offset: true }).nullable().optional(),
+  expires_at: z7.string().datetime({ offset: true }).nullable().optional(),
+  usage_limit: z7.coerce.number().int().positive().nullable().optional(),
+  max_uses_per_customer: z7.coerce.number().int().positive().nullable().optional(),
+  collaborator_id: z7.string().uuid().nullable().optional(),
+  product_ids: z7.array(z7.string().uuid()).max(100).default([]),
+  is_public: z7.boolean().default(false),
   is_active: z7.boolean().default(true)
+}).superRefine((value, ctx) => {
+  if (value.is_public && value.discount_type !== "percentage") {
+    ctx.addIssue({ code: z7.ZodIssueCode.custom, path: ["discount_type"], message: "Public campaigns must use percentage discounts." });
+  }
+  if (value.is_public && value.product_ids.length > 0) {
+    ctx.addIssue({ code: z7.ZodIssueCode.custom, path: ["product_ids"], message: "Public campaigns must apply to all products." });
+  }
+  if (value.discount_type === "percentage" && value.discount_value > 100) {
+    ctx.addIssue({
+      code: z7.ZodIssueCode.custom,
+      path: ["discount_value"],
+      message: "Percentage discounts cannot exceed 100."
+    });
+  }
+  if (value.starts_at && value.expires_at && value.expires_at <= value.starts_at) {
+    ctx.addIssue({
+      code: z7.ZodIssueCode.custom,
+      path: ["expires_at"],
+      message: "Expiration must be later than the start date."
+    });
+  }
 });
 var discountUpdateSchema = z7.object({
   code: promoCodeSchema.optional(),
-  discount_percent: z7.coerce.number().positive().max(100).optional(),
+  discount_type: z7.enum(["percentage", "fixed"]).optional(),
+  discount_value: z7.coerce.number().positive().optional(),
+  starts_at: z7.string().datetime({ offset: true }).nullable().optional(),
+  expires_at: z7.string().datetime({ offset: true }).nullable().optional(),
+  usage_limit: z7.coerce.number().int().positive().nullable().optional(),
+  max_uses_per_customer: z7.coerce.number().int().positive().nullable().optional(),
+  collaborator_id: z7.string().uuid().nullable().optional(),
+  product_ids: z7.array(z7.string().uuid()).max(100).optional(),
+  is_public: z7.boolean().optional(),
   is_active: z7.boolean().optional()
 }).refine((data) => Object.keys(data).length > 0, "At least one field is required.");
+function formatDiscountInput(data) {
+  return {
+    code: data.code,
+    discount_type: data.discount_type,
+    discount_value: data.discount_value,
+    discount_percent: data.discount_type === "percentage" ? data.discount_value : 0,
+    starts_at: data.starts_at ?? null,
+    expires_at: data.expires_at ?? null,
+    usage_limit: data.usage_limit ?? null,
+    max_uses_per_customer: data.max_uses_per_customer ?? null,
+    collaborator_id: data.collaborator_id ?? null,
+    is_public: data.is_public,
+    is_active: data.is_active
+  };
+}
+async function syncDiscountProducts(discountId, productIds) {
+  return supabase.rpc("set_discount_products", {
+    p_discount_id: discountId,
+    p_product_ids: productIds
+  });
+}
+async function recordCollaboratorPromoActivity(collaboratorId, title, description) {
+  if (!collaboratorId) return null;
+  const { error } = await supabase.from("collaborator_activities").insert({
+    collaborator_id: collaboratorId,
+    activity_type: "promo_code",
+    title,
+    description
+  });
+  return error;
+}
 discountsRouter.get("/", async (_req, res) => {
   const { data, error } = await supabase.from("discounts").select("*").order("created_at", { ascending: false });
   if (error) {
@@ -1292,7 +1421,17 @@ discountsRouter.get("/:id", async (req, res) => {
     res.status(404).json({ error: "Discount not found." });
     return;
   }
-  res.json({ discount: data });
+  const { data: links, error: linksError } = await supabase.from("discount_products").select("product_id").eq("discount_id", req.params.id);
+  if (linksError) {
+    res.status(500).json({ error: linksError.message });
+    return;
+  }
+  res.json({
+    discount: {
+      ...data,
+      product_ids: (links ?? []).map((link) => link.product_id)
+    }
+  });
 });
 discountsRouter.post("/", async (req, res) => {
   const parsed = discountSchema.safeParse(req.body);
@@ -1300,10 +1439,31 @@ discountsRouter.post("/", async (req, res) => {
     res.status(400).json({ error: parsed.error.flatten().fieldErrors });
     return;
   }
-  const { data, error } = await supabase.from("discounts").insert(parsed.data).select("*").single();
+  const { product_ids } = parsed.data;
+  const { data, error } = await supabase.from("discounts").insert(formatDiscountInput(parsed.data)).select("*").single();
   if (error) {
     const message = error.code === "23505" ? "A discount with this code already exists." : error.message;
     res.status(error.code === "23505" ? 409 : 500).json({ error: message });
+    return;
+  }
+  const { error: productsError } = await syncDiscountProducts(data.id, product_ids);
+  if (productsError) {
+    const { error: cleanupError } = await supabase.from("discounts").delete().eq("id", data.id);
+    res.status(cleanupError ? 500 : 400).json({
+      error: cleanupError ? `${productsError.message} Cleanup also failed: ${cleanupError.message}` : productsError.message
+    });
+    return;
+  }
+  const activityError = await recordCollaboratorPromoActivity(
+    data.collaborator_id,
+    "Promo code created",
+    `Created promo code ${data.code}${product_ids.length ? ` for ${product_ids.length} selected product${product_ids.length === 1 ? "" : "s"}` : " for all products"}.`
+  );
+  if (activityError) {
+    const { error: cleanupError } = await supabase.from("discounts").delete().eq("id", data.id);
+    res.status(500).json({
+      error: cleanupError ? `${activityError.message} Cleanup also failed: ${cleanupError.message}` : activityError.message
+    });
     return;
   }
   res.status(201).json({ discount: data });
@@ -1314,7 +1474,68 @@ discountsRouter.put("/:id", async (req, res) => {
     res.status(400).json({ error: parsed.error.flatten().fieldErrors });
     return;
   }
-  const { data, error } = await supabase.from("discounts").update(parsed.data).eq("id", req.params.id).select("*").maybeSingle();
+  const { data: current, error: currentError } = await supabase.from("discounts").select("*").eq("id", req.params.id).maybeSingle();
+  if (currentError) {
+    res.status(500).json({ error: currentError.message });
+    return;
+  }
+  if (!current) {
+    res.status(404).json({ error: "Discount not found." });
+    return;
+  }
+  const { product_ids, ...changes } = parsed.data;
+  const mergedType = changes.discount_type ?? current.discount_type;
+  const mergedValue = changes.discount_value ?? (changes.discount_type === void 0 ? current.discount_value : void 0);
+  if (mergedValue === void 0) {
+    res.status(400).json({
+      error: { discount_value: ["A value is required when changing discount type."] }
+    });
+    return;
+  }
+  if (mergedType === "percentage" && mergedValue > 100) {
+    res.status(400).json({
+      error: { discount_value: ["Percentage discounts cannot exceed 100."] }
+    });
+    return;
+  }
+  if (changes.is_public && mergedType !== "percentage") {
+    res.status(400).json({
+      error: { discount_type: ["Public campaigns must use percentage discounts."] }
+    });
+    return;
+  }
+  if ((changes.is_public ?? current.is_public) && product_ids && product_ids.length > 0) {
+    res.status(400).json({
+      error: { product_ids: ["Public campaigns must apply to all products."] }
+    });
+    return;
+  }
+  const merged = {
+    ...current,
+    ...changes,
+    discount_type: mergedType,
+    discount_value: mergedValue,
+    discount_percent: mergedType === "percentage" ? mergedValue : 0
+  };
+  if (merged.starts_at && merged.expires_at && merged.expires_at <= merged.starts_at) {
+    res.status(400).json({
+      error: { expires_at: ["Expiration must be later than the start date."] }
+    });
+    return;
+  }
+  const { data, error } = await supabase.from("discounts").update({
+    code: merged.code,
+    discount_type: merged.discount_type,
+    discount_value: merged.discount_value,
+    discount_percent: merged.discount_percent,
+    starts_at: merged.starts_at,
+    expires_at: merged.expires_at,
+    usage_limit: merged.usage_limit,
+    max_uses_per_customer: merged.max_uses_per_customer,
+    collaborator_id: merged.collaborator_id,
+    is_public: merged.is_public,
+    is_active: merged.is_active
+  }).eq("id", req.params.id).select("*").maybeSingle();
   if (error) {
     const message = error.code === "23505" ? "A discount with this code already exists." : error.message;
     res.status(error.code === "23505" ? 409 : 500).json({ error: message });
@@ -1324,6 +1545,45 @@ discountsRouter.put("/:id", async (req, res) => {
     res.status(404).json({ error: "Discount not found." });
     return;
   }
+  if (data.is_public) {
+    const { error: productsError } = await syncDiscountProducts(data.id, []);
+    if (productsError) {
+      res.status(400).json({ error: productsError.message });
+      return;
+    }
+  } else if (product_ids) {
+    const { error: productsError } = await syncDiscountProducts(data.id, product_ids);
+    if (productsError) {
+      res.status(400).json({ error: productsError.message });
+      return;
+    }
+  }
+  if (data.collaborator_id !== current.collaborator_id) {
+    const oldActivityError = await recordCollaboratorPromoActivity(
+      current.collaborator_id,
+      "Promo code unassigned",
+      `Promo code ${data.code} was unassigned.`
+    );
+    const activityError = await recordCollaboratorPromoActivity(
+      data.collaborator_id,
+      "Promo code assigned",
+      `Promo code ${data.code} was assigned.`
+    );
+    if (oldActivityError || activityError) {
+      res.status(500).json({ error: oldActivityError?.message ?? activityError?.message });
+      return;
+    }
+  } else if (data.collaborator_id && (Object.keys(changes).length > 0 || product_ids !== void 0)) {
+    const activityError = await recordCollaboratorPromoActivity(
+      data.collaborator_id,
+      "Promo code updated",
+      `Promo code ${data.code} was updated.`
+    );
+    if (activityError) {
+      res.status(500).json({ error: activityError.message });
+      return;
+    }
+  }
   res.json({ discount: data });
 });
 discountsRouter.patch("/:id/status", async (req, res) => {
@@ -1332,7 +1592,7 @@ discountsRouter.patch("/:id/status", async (req, res) => {
     res.status(400).json({ error: parsed.error.flatten().fieldErrors });
     return;
   }
-  const { data, error } = await supabase.from("discounts").update({ is_active: parsed.data.is_active }).eq("id", req.params.id).select("*").maybeSingle();
+  const { data, error } = await supabase.from("discounts").select("collaborator_id,code,is_active").eq("id", req.params.id).maybeSingle();
   if (error) {
     res.status(500).json({ error: error.message });
     return;
@@ -1341,9 +1601,36 @@ discountsRouter.patch("/:id/status", async (req, res) => {
     res.status(404).json({ error: "Discount not found." });
     return;
   }
-  res.json({ discount: data });
+  const { data: updated, error: updateError } = await supabase.from("discounts").update({ is_active: parsed.data.is_active }).eq("id", req.params.id).select("*").maybeSingle();
+  if (updateError) {
+    res.status(500).json({ error: updateError.message });
+    return;
+  }
+  if (!updated) {
+    res.status(404).json({ error: "Discount not found." });
+    return;
+  }
+  const activityError = data.is_active === parsed.data.is_active ? null : await recordCollaboratorPromoActivity(
+    data.collaborator_id,
+    `Promo code ${parsed.data.is_active ? "activated" : "deactivated"}`,
+    `Promo code ${data.code} was ${parsed.data.is_active ? "activated" : "deactivated"}.`
+  );
+  if (activityError) {
+    res.status(500).json({ error: activityError.message });
+    return;
+  }
+  res.json({ discount: updated });
 });
 discountsRouter.delete("/:id", async (req, res) => {
+  const { data: current, error: currentError } = await supabase.from("discounts").select("code,collaborator_id").eq("id", req.params.id).maybeSingle();
+  if (currentError) {
+    res.status(500).json({ error: currentError.message });
+    return;
+  }
+  if (!current) {
+    res.status(404).json({ error: "Discount not found." });
+    return;
+  }
   const { error, count } = await supabase.from("discounts").delete({ count: "exact" }).eq("id", req.params.id);
   if (error) {
     res.status(500).json({ error: error.message });
@@ -1353,38 +1640,485 @@ discountsRouter.delete("/:id", async (req, res) => {
     res.status(404).json({ error: "Discount not found." });
     return;
   }
+  const activityError = await recordCollaboratorPromoActivity(
+    current.collaborator_id,
+    "Promo code deleted",
+    `Promo code ${current.code} was deleted.`
+  );
+  if (activityError) {
+    res.status(500).json({ error: activityError.message });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+// server/routes/collaborators.ts
+import { Router as Router10 } from "express";
+import { z as z8 } from "zod";
+var collaboratorsRouter = Router10();
+collaboratorsRouter.use(requireAuth);
+var platforms = ["instagram", "tiktok", "youtube", "facebook", "other"];
+var categories = [
+  "influencer",
+  "content_creator",
+  "brand_ambassador",
+  "photographer",
+  "brand",
+  "other"
+];
+var statuses = ["to_contact", "contacted", "interested", "not_interested"];
+var collaborationTypes = [
+  "gifted_product",
+  "paid_promotion",
+  "product_exchange",
+  "sponsorship",
+  "other"
+];
+var activityTypes = [
+  "contact",
+  "follow_up",
+  "response",
+  "status_change",
+  "product",
+  "promo_code",
+  "agreement",
+  "note",
+  "other"
+];
+var optionalText = (max) => z8.string().trim().max(max).nullable().optional();
+var dateOnly = z8.string().date().nullable().optional();
+var url = z8.string().trim().url().max(500).refine((value) => /^https?:\/\//i.test(value), "Use an http or https URL.").nullable().optional();
+var collaboratorFields = z8.object({
+  full_name: z8.string().trim().min(1).max(160),
+  username: optionalText(100),
+  profile_image_url: url,
+  email: z8.string().trim().email().max(255).nullable().optional().or(z8.literal("")),
+  phone: optionalText(40),
+  country: optionalText(100),
+  platform: z8.enum(platforms),
+  profile_url: url,
+  category: z8.enum(categories),
+  status: z8.enum(statuses),
+  first_contacted_at: dateOnly,
+  last_contact_at: dateOnly,
+  next_follow_up_at: dateOnly,
+  collaboration_type: z8.enum(collaborationTypes),
+  description: optionalText(5e3),
+  internal_notes: optionalText(1e4),
+  deliverables: z8.array(z8.string().trim().min(1).max(200)).max(30),
+  budget_tnd: z8.coerce.number().min(0).max(1e7).nullable().optional(),
+  start_date: dateOnly,
+  end_date: dateOnly
+});
+var collaboratorPayload = collaboratorFields.extend({
+  product_ids: z8.array(z8.string().uuid()).max(100).default([])
+});
+function validateDateRange(value, ctx) {
+  if (value.start_date && value.end_date && value.end_date < value.start_date) {
+    ctx.addIssue({
+      code: z8.ZodIssueCode.custom,
+      path: ["end_date"],
+      message: "End date must be on or after the start date."
+    });
+  }
+}
+var collaboratorSchema = collaboratorPayload.superRefine(validateDateRange);
+var collaboratorUpdateSchema = collaboratorPayload.partial().refine((value) => Object.keys(value).length > 0, "At least one field is required.").superRefine(validateDateRange);
+var activitySchema = z8.object({
+  activity_type: z8.enum(activityTypes).default("note"),
+  title: z8.string().trim().min(1).max(160),
+  description: z8.string().trim().max(5e3).nullable().optional(),
+  occurred_at: z8.string().datetime({ offset: true }).optional()
+});
+var collaboratorEmailSchema = z8.object({
+  subject: z8.string().trim().min(1).max(140).refine((value) => !/[\r\n]/.test(value)),
+  heading: z8.string().trim().min(1).max(160),
+  body: z8.string().trim().min(1).max(1e4),
+  productIds: z8.array(z8.string().uuid()).max(12).default([]).refine(
+    (ids) => new Set(ids).size === ids.length,
+    "Products cannot be selected more than once."
+  ),
+  promoCodeIds: z8.array(z8.string().uuid()).max(12).default([]).refine(
+    (ids) => new Set(ids).size === ids.length,
+    "Promo codes cannot be selected more than once."
+  )
+});
+function validationError(error) {
+  return error.flatten().fieldErrors;
+}
+function statusTitle(status) {
+  return status.replaceAll("_", " ");
+}
+collaboratorsRouter.get("/dashboard", async (_req, res) => {
+  const [collaboratorsResult, activitiesResult] = await Promise.all([
+    supabase.from("collaborators").select("id,status,next_follow_up_at,created_at").order("created_at", { ascending: false }),
+    supabase.from("collaborator_activities").select(
+      "id,collaborator_id,collaborator_name,activity_type,title,description,occurred_at,created_at,collaborator:collaborators(id,full_name)"
+    ).order("occurred_at", { ascending: false }).limit(12)
+  ]);
+  if (collaboratorsResult.error || activitiesResult.error) {
+    res.status(500).json({
+      error: collaboratorsResult.error?.message ?? activitiesResult.error?.message
+    });
+    return;
+  }
+  const collaborators = collaboratorsResult.data ?? [];
+  const count = (status) => collaborators.filter((collaborator) => collaborator.status === status).length;
+  res.json({
+    stats: {
+      total: collaborators.length,
+      toContact: count("to_contact"),
+      contacted: count("contacted"),
+      interested: count("interested"),
+      notInterested: count("not_interested"),
+      overdueFollowUps: collaborators.filter(
+        (collaborator) => collaborator.next_follow_up_at != null && collaborator.next_follow_up_at < (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) && collaborator.status !== "not_interested"
+      ).length
+    },
+    recentActivities: activitiesResult.data ?? []
+  });
+});
+collaboratorsRouter.get("/", async (_req, res) => {
+  const { data, error } = await supabase.from("collaborators").select("*").order("created_at", { ascending: false });
+  if (error) {
+    res.status(500).json({ error: error.message });
+    return;
+  }
+  res.json({ collaborators: data });
+});
+collaboratorsRouter.post("/", async (req, res) => {
+  const parsed = collaboratorSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: validationError(parsed.error) });
+    return;
+  }
+  const { product_ids, ...fields } = parsed.data;
+  const { data, error } = await supabase.from("collaborators").insert(fields).select("*").single();
+  if (error) {
+    res.status(500).json({ error: error.message });
+    return;
+  }
+  const { error: productsError } = await supabase.rpc("set_collaborator_products", {
+    p_collaborator_id: data.id,
+    p_product_ids: product_ids
+  });
+  if (productsError) {
+    const { error: cleanupError } = await supabase.from("collaborators").delete().eq("id", data.id);
+    res.status(cleanupError ? 500 : 400).json({
+      error: cleanupError ? `${productsError.message} Cleanup also failed: ${cleanupError.message}` : productsError.message
+    });
+    return;
+  }
+  const productDescription = product_ids.length ? `${product_ids.length} catalog product${product_ids.length === 1 ? "" : "s"} assigned.` : void 0;
+  const { error: activityError } = await supabase.from("collaborator_activities").insert({
+    collaborator_id: data.id,
+    activity_type: "note",
+    title: "Collaborator added",
+    description: productDescription
+  });
+  if (activityError) {
+    const { error: cleanupError } = await supabase.from("collaborators").delete().eq("id", data.id);
+    res.status(500).json({
+      error: cleanupError ? `${activityError.message} Cleanup also failed: ${cleanupError.message}` : activityError.message
+    });
+    return;
+  }
+  res.status(201).json({ collaborator: data });
+});
+collaboratorsRouter.get("/:id", async (req, res) => {
+  const idParsed = z8.string().uuid().safeParse(req.params.id);
+  if (!idParsed.success) {
+    res.status(400).json({ error: "Invalid collaborator ID." });
+    return;
+  }
+  const { data: collaborator, error } = await supabase.from("collaborators").select("*").eq("id", idParsed.data).maybeSingle();
+  if (error) {
+    res.status(500).json({ error: error.message });
+    return;
+  }
+  if (!collaborator) {
+    res.status(404).json({ error: "Collaborator not found." });
+    return;
+  }
+  const [productLinks, discounts, activities] = await Promise.all([
+    supabase.from("collaborator_products").select(
+      "product_id,product:products(id,slug,name,label,price_eur,image_url,image_urls,status,is_active)"
+    ).eq("collaborator_id", idParsed.data),
+    supabase.from("discounts").select("*").eq("collaborator_id", idParsed.data).order("created_at", { ascending: false }),
+    supabase.from("collaborator_activities").select("*").eq("collaborator_id", idParsed.data).order("occurred_at", { ascending: false })
+  ]);
+  const relationError = productLinks.error ?? discounts.error ?? activities.error;
+  if (relationError) {
+    res.status(500).json({ error: relationError.message });
+    return;
+  }
+  const discountIds = (discounts.data ?? []).map((discount) => discount.id);
+  const discountProducts = discountIds.length ? await supabase.from("discount_products").select("discount_id,product_id,product:products(id,slug,name,image_url,image_urls)").in("discount_id", discountIds) : { data: [], error: null };
+  if (discountProducts.error) {
+    res.status(500).json({ error: discountProducts.error.message });
+    return;
+  }
+  res.json({
+    collaborator,
+    products: productLinks.data ?? [],
+    discounts: (discounts.data ?? []).map((discount) => ({
+      ...discount,
+      products: (discountProducts.data ?? []).filter((link) => link.discount_id === discount.id).map((link) => link.product)
+    })),
+    activities: activities.data ?? []
+  });
+});
+collaboratorsRouter.put("/:id", async (req, res) => {
+  const parsedId = z8.string().uuid().safeParse(req.params.id);
+  const parsed = collaboratorUpdateSchema.safeParse(req.body);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid collaborator ID." });
+    return;
+  }
+  if (!parsed.success) {
+    res.status(400).json({ error: validationError(parsed.error) });
+    return;
+  }
+  const { data: existing, error: existingError } = await supabase.from("collaborators").select("status").eq("id", parsedId.data).maybeSingle();
+  if (existingError) {
+    res.status(500).json({ error: existingError.message });
+    return;
+  }
+  if (!existing) {
+    res.status(404).json({ error: "Collaborator not found." });
+    return;
+  }
+  const { product_ids, ...fields } = parsed.data;
+  const { data: existingProductLinks, error: existingLinksError } = product_ids ? await supabase.from("collaborator_products").select("product_id").eq("collaborator_id", parsedId.data) : { data: null, error: null };
+  if (existingLinksError) {
+    res.status(500).json({ error: existingLinksError.message });
+    return;
+  }
+  const productLinksChanged = product_ids !== void 0 && [...product_ids].sort().join(",") !== (existingProductLinks ?? []).map((link) => link.product_id).sort().join(",");
+  const { data, error } = await supabase.from("collaborators").update(fields).eq("id", parsedId.data).select("*").maybeSingle();
+  if (error) {
+    res.status(500).json({ error: error.message });
+    return;
+  }
+  if (!data) {
+    res.status(404).json({ error: "Collaborator not found." });
+    return;
+  }
+  if (product_ids) {
+    const { error: productsError } = await supabase.rpc("set_collaborator_products", {
+      p_collaborator_id: parsedId.data,
+      p_product_ids: product_ids
+    });
+    if (productsError) {
+      res.status(400).json({ error: productsError.message });
+      return;
+    }
+  }
+  if (productLinksChanged) {
+    const { error: productsActivityError } = await supabase.from("collaborator_activities").insert({
+      collaborator_id: parsedId.data,
+      activity_type: "product",
+      title: "Product assignments updated",
+      description: `${product_ids?.length ?? 0} catalog product${product_ids?.length === 1 ? "" : "s"} assigned.`
+    });
+    if (productsActivityError) {
+      res.status(500).json({ error: productsActivityError.message });
+      return;
+    }
+  }
+  if (parsed.data.status && parsed.data.status !== existing.status) {
+    const { error: activityError } = await supabase.from("collaborator_activities").insert({
+      collaborator_id: parsedId.data,
+      activity_type: "status_change",
+      title: `Status changed to ${statusTitle(parsed.data.status)}`,
+      description: `Previous status: ${statusTitle(existing.status)}.`
+    });
+    if (activityError) {
+      res.status(500).json({ error: activityError.message });
+      return;
+    }
+  }
+  res.json({ collaborator: data });
+});
+collaboratorsRouter.post("/:id/email", async (req, res) => {
+  const parsedId = z8.string().uuid().safeParse(req.params.id);
+  const parsed = collaboratorEmailSchema.safeParse(req.body);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid collaborator ID." });
+    return;
+  }
+  if (!parsed.success) {
+    res.status(400).json({ error: validationError(parsed.error) });
+    return;
+  }
+  const { data: collaborator, error: collaboratorError } = await supabase.from("collaborators").select("id, full_name, email").eq("id", parsedId.data).maybeSingle();
+  if (collaboratorError) {
+    res.status(500).json({ error: collaboratorError.message });
+    return;
+  }
+  if (!collaborator) {
+    res.status(404).json({ error: "Collaborator not found." });
+    return;
+  }
+  if (!collaborator.email) {
+    res.status(400).json({ error: "Add an email address to this collaborator first." });
+    return;
+  }
+  const productsResult = parsed.data.productIds.length ? await supabase.from("products").select("id,name,image_url,image_urls").in("id", parsed.data.productIds) : { data: [], error: null };
+  if (productsResult.error) {
+    res.status(500).json({ error: productsResult.error.message });
+    return;
+  }
+  if ((productsResult.data ?? []).length !== parsed.data.productIds.length) {
+    res.status(400).json({ error: "One or more selected products could not be found." });
+    return;
+  }
+  const productsById = new Map((productsResult.data ?? []).map((product) => [product.id, product]));
+  const emailProducts = parsed.data.productIds.map((productId) => {
+    const product = productsById.get(productId);
+    const imagePath = product.image_urls?.[0] || product.image_url;
+    let imageUrl = null;
+    if (imagePath) {
+      try {
+        const parsedImageUrl = new URL(imagePath, "https://www.houseofflags.tn");
+        if (parsedImageUrl.protocol === "https:") imageUrl = parsedImageUrl.toString();
+      } catch {
+        imageUrl = null;
+      }
+    }
+    return {
+      name: product.name,
+      imageUrl
+    };
+  });
+  const promoCodesResult = parsed.data.promoCodeIds.length ? await supabase.from("discounts").select("id,code,discount_type,discount_value,is_active,expires_at").eq("collaborator_id", collaborator.id).in("id", parsed.data.promoCodeIds) : { data: [], error: null };
+  if (promoCodesResult.error) {
+    res.status(500).json({ error: promoCodesResult.error.message });
+    return;
+  }
+  if ((promoCodesResult.data ?? []).length !== parsed.data.promoCodeIds.length) {
+    res.status(400).json({ error: "One or more selected promo codes are not assigned to this collaborator." });
+    return;
+  }
+  const promoCodesById = new Map(
+    (promoCodesResult.data ?? []).map((promoCode) => [promoCode.id, promoCode])
+  );
+  const emailPromoCodes = parsed.data.promoCodeIds.map((promoCodeId) => {
+    const promoCode = promoCodesById.get(promoCodeId);
+    const value = promoCode.discount_type === "percentage" ? `${Number(promoCode.discount_value)}% off` : `${Math.round(Number(promoCode.discount_value))} TND off`;
+    const status = promoCode.is_active ? "Active" : "Inactive";
+    const expiration = promoCode.expires_at ? ` \xB7 Expires ${new Date(promoCode.expires_at).toLocaleDateString("en-GB")}` : "";
+    return {
+      code: promoCode.code,
+      description: `${value} \xB7 ${status}${expiration}`
+    };
+  });
+  const { error: sendError } = await supabase.functions.invoke("send-collaborator-email", {
+    body: {
+      email: collaborator.email,
+      customerName: collaborator.full_name,
+      ...parsed.data,
+      products: emailProducts,
+      promoCodes: emailPromoCodes
+    }
+  });
+  if (sendError) {
+    console.error("Collaborator email send failed:", sendError.message);
+    res.status(502).json({ error: `Email could not be sent: ${sendError.message}` });
+    return;
+  }
+  const occurredAt = (/* @__PURE__ */ new Date()).toISOString();
+  const { error: activityError } = await supabase.from("collaborator_activities").insert({
+    collaborator_id: collaborator.id,
+    activity_type: "contact",
+    title: `Email sent: ${parsed.data.subject}`,
+    description: `Sent to ${collaborator.email}.`,
+    occurred_at: occurredAt
+  });
+  if (activityError) {
+    console.error("Collaborator email activity record failed:", activityError.message);
+  }
+  let activityRecorded = !activityError;
+  if (!activityError) {
+    const { error: contactError } = await supabase.from("collaborators").update({ last_contact_at: occurredAt.slice(0, 10) }).eq("id", collaborator.id);
+    if (contactError) {
+      activityRecorded = false;
+      console.error("Collaborator email last-contact update failed:", contactError.message);
+    }
+  }
+  res.json({ ok: true, activityRecorded });
+});
+collaboratorsRouter.post("/:id/activities", async (req, res) => {
+  const parsedId = z8.string().uuid().safeParse(req.params.id);
+  const parsed = activitySchema.safeParse(req.body);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid collaborator ID." });
+    return;
+  }
+  if (!parsed.success) {
+    res.status(400).json({ error: validationError(parsed.error) });
+    return;
+  }
+  const { data, error } = await supabase.from("collaborator_activities").insert({ collaborator_id: parsedId.data, ...parsed.data }).select("*").single();
+  if (error) {
+    res.status(error.code === "23503" ? 404 : 500).json({ error: error.message });
+    return;
+  }
+  if (["contact", "follow_up", "response"].includes(parsed.data.activity_type)) {
+    const { error: contactError } = await supabase.from("collaborators").update({ last_contact_at: data.occurred_at.slice(0, 10) }).eq("id", parsedId.data);
+    if (contactError) {
+      res.status(500).json({ error: contactError.message });
+      return;
+    }
+  }
+  res.status(201).json({ activity: data });
+});
+collaboratorsRouter.delete("/:id", async (req, res) => {
+  const parsedId = z8.string().uuid().safeParse(req.params.id);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid collaborator ID." });
+    return;
+  }
+  const { error, count } = await supabase.from("collaborators").delete({ count: "exact" }).eq("id", parsedId.data);
+  if (error) {
+    res.status(500).json({ error: error.message });
+    return;
+  }
+  if (!count) {
+    res.status(404).json({ error: "Collaborator not found." });
+    return;
+  }
   res.json({ ok: true });
 });
 
 // server/routes/image-proxy.ts
-import { Router as Router10 } from "express";
-var imageProxyRouter = Router10();
+import { Router as Router11 } from "express";
+var imageProxyRouter = Router11();
 imageProxyRouter.use(requireAuth);
-var ALLOWED_PROTOCOLS = /* @__PURE__ */ new Set(["http:", "https:"]);
-var BLOCKED_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]"]);
+function isAllowedExternalImage(url2) {
+  if (url2.username || url2.password) return false;
+  if (url2.hostname === "i.postimg.cc") {
+    return url2.protocol === "https:" && !url2.port;
+  }
+  const supabaseOrigin = new URL(env.supabaseUrl).origin;
+  return url2.origin === supabaseOrigin && url2.pathname.startsWith("/storage/v1/object/public/") && (!env.isProduction || url2.protocol === "https:");
+}
 function resolveImageUrl(raw) {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-    try {
-      const parsed = new URL(trimmed);
-      if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) return null;
-      if (env.isProduction && BLOCKED_HOSTS.has(parsed.hostname)) return null;
-      return parsed.toString();
-    } catch {
-      return null;
+  try {
+    if (trimmed.startsWith("/")) {
+      const base = new URL(env.storefrontUrl);
+      const parsed2 = new URL(trimmed, base);
+      if (parsed2.origin !== base.origin) return null;
+      if (env.isProduction && parsed2.protocol !== "https:") return null;
+      return parsed2.toString();
     }
+    const parsed = new URL(trimmed);
+    return isAllowedExternalImage(parsed) ? parsed.toString() : null;
+  } catch {
+    return null;
   }
-  if (trimmed.startsWith("/")) {
-    const base = env.storefrontUrl;
-    if (!base) return null;
-    try {
-      return new URL(trimmed, base.endsWith("/") ? base : `${base}/`).toString();
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 imageProxyRouter.get("/", async (req, res) => {
   const rawUrl = typeof req.query.url === "string" ? req.query.url : "";
@@ -1396,6 +2130,7 @@ imageProxyRouter.get("/", async (req, res) => {
   try {
     const response = await fetch(resolved, {
       headers: { Accept: "image/*" },
+      redirect: "error",
       signal: AbortSignal.timeout(3e4)
     });
     if (!response.ok) {
@@ -1425,17 +2160,16 @@ var __dirname = path.dirname(fileURLToPath(import.meta.url));
 var root = path.resolve(__dirname, "..");
 function createApp(options = {}) {
   const app2 = express();
+  app2.set("trust proxy", env.isProduction ? 1 : false);
   app2.use(express.json());
   app2.use(cookieParser());
   app2.get("/api/health", async (_req, res) => {
     const { data, error } = await supabase.from("products").select("id, image_urls, support_enabled").limit(1);
     if (error) {
+      console.error("Admin health database check failed:", error.code);
       res.status(503).json({
         ok: false,
-        db: "error",
-        error: error.message,
-        code: error.code,
-        hint: error.message.includes("image_urls") || error.message.includes("support_enabled") ? "Apply migration supabase/migrations/20260723190000_product_gallery_delivery_support.sql in the Supabase SQL editor." : error.message.toLowerCase().includes("row-level security") ? "SUPABASE_SERVICE_ROLE_KEY looks like an anon/publishable key. Set the secret/service_role key in admin env." : void 0
+        db: "error"
       });
       return;
     }
@@ -1457,6 +2191,7 @@ function createApp(options = {}) {
   app2.use("/api/sales", salesRouter);
   app2.use("/api/expenses", expensesRouter);
   app2.use("/api/discounts", discountsRouter);
+  app2.use("/api/collaborators", collaboratorsRouter);
   app2.use("/api/image-proxy", imageProxyRouter);
   if (options.serveStatic !== false) {
     const dist = path.join(root, "dist");

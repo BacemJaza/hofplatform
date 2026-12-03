@@ -20,7 +20,7 @@ SESSION_SECRET=long-random-string-for-cookie-signing
 PORT=3001
 ```
 
-3. Apply the products migration (if not already applied):
+3. Apply the Supabase migrations (if not already applied):
 
 ```bash
 # from repo root
@@ -48,10 +48,11 @@ Open [http://localhost:3001](http://localhost:3001) and sign in with your `ADMIN
 
 ## Features
 
-- **Auth** — single access code from `.env`, HTTP-only signed session cookie
-- **Products** — full CRUD, active/inactive toggle, Supabase `products` table
+- **Auth** — single access code from `.env`, HTTP-only signed 12-hour session cookie; login throttling requires migration `20261123191000_add_admin_login_rate_limit.sql`
+- **Products** — full CRUD, active/inactive toggle, and scheduled activation for coming-soon products
 - **Orders** — full CRUD on `orders` table
 - **Messages** — read & delete on `contact_messages` table
+- **Collaborators** — track outreach, products, promo codes, and activity; send branded emails with a custom subject, heading, and message
 
 ## Security
 

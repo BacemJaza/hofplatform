@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
-import { joinTags, parseTags } from "@/lib/format";
+import { joinTags, parseTags, toLocalDateTimeInput } from "@/lib/format";
 import {
   Button,
   Card,
@@ -27,6 +27,7 @@ type FormState = {
   tags: string;
   is_active: boolean;
   status: "active" | "inactive" | "coming_soon";
+  scheduled_activation_at: string;
   support_enabled: boolean;
   support_name: string;
   support_price_eur: string;
@@ -46,6 +47,7 @@ const empty: FormState = {
   tags: "",
   is_active: false,
   status: "inactive",
+  scheduled_activation_at: "",
   support_enabled: false,
   support_name: "",
   support_price_eur: "0",
@@ -89,6 +91,7 @@ export function ProductFormPage() {
           tags: joinTags(product.tags),
           is_active: product.is_active,
           status: product.status,
+          scheduled_activation_at: toLocalDateTimeInput(product.scheduled_activation_at),
           support_enabled: Boolean(product.support_enabled),
           support_name: product.support_name ?? "",
           support_price_eur:
@@ -162,6 +165,10 @@ export function ProductFormPage() {
       tags: parseTags(form.tags),
       is_active: form.is_active,
       status: form.status,
+      scheduled_activation_at:
+        form.status === "coming_soon" && form.scheduled_activation_at
+          ? new Date(form.scheduled_activation_at).toISOString()
+          : null,
       support_enabled: form.support_enabled,
       support_name: form.support_enabled ? form.support_name.trim() : null,
       support_price_eur: form.support_enabled ? Number(form.support_price_eur) : null,
@@ -212,7 +219,12 @@ export function ProductFormPage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Label">
-              <Input value={form.label} onChange={(e) => set("label", e.target.value)} required />
+              <Input
+                value={form.label}
+                onChange={(e) => set("label", e.target.value)}
+                className="capitalize"
+                required
+              />
             </Field>
             <Field label="Price (TND)">
               <Input
@@ -400,6 +412,7 @@ export function ProductFormPage() {
                   ...prev,
                   is_active,
                   status: is_active ? "active" : "inactive",
+                  scheduled_activation_at: "",
                 }));
               }}
               className="rounded border-border"
@@ -412,7 +425,12 @@ export function ProductFormPage() {
               value={form.status}
               onChange={(e) => {
                 const status = e.target.value as FormState["status"];
-                setForm((prev) => ({ ...prev, status, is_active: status !== "inactive" }));
+                setForm((prev) => ({
+                  ...prev,
+                  status,
+                  is_active: status !== "inactive",
+                  scheduled_activation_at: status === "coming_soon" ? prev.scheduled_activation_at : "",
+                }));
               }}
               className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
             >
@@ -421,6 +439,20 @@ export function ProductFormPage() {
               <option value="coming_soon">Coming Soon (visible, unavailable)</option>
             </select>
           </Field>
+
+          {form.status === "coming_soon" && (
+            <Field label="Activate on">
+              <Input
+                type="datetime-local"
+                value={form.scheduled_activation_at}
+                onChange={(e) => set("scheduled_activation_at", e.target.value)}
+              />
+              <p className="mt-1 text-xs text-muted">
+                The product will activate automatically at this local date and time. Activation
+                is checked every minute.
+              </p>
+            </Field>
+          )}
 
           <div className="flex gap-2 pt-2">
             <Button type="submit" disabled={saving}>

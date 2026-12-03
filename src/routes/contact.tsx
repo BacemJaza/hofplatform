@@ -39,6 +39,7 @@ function Contact() {
   const [form, setForm] = useState({ full_name: "", email: "", notes: "" });
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [emailWarning, setEmailWarning] = useState(false);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,6 +58,7 @@ function Contact() {
         return;
       }
       setSubmitted(true);
+      setEmailWarning(!res.ownerEmailSent);
       setForm({ full_name: "", email: "", notes: "" });
     } catch (err) {
       console.error("Feedback submission failed:", err);
@@ -114,7 +116,11 @@ function Contact() {
           </p>
           <ul className="space-y-6 border-t hairline pt-6">
             <ChannelRow label={t("contact.email")} value={EMAIL} href={`mailto:${EMAIL}`} />
-            <ChannelRow label={t("contact.phone")} value={PHONE_DISPLAY} href={`tel:${PHONE_HREF}`} />
+            <ChannelRow
+              label={t("contact.phone")}
+              value={PHONE_DISPLAY}
+              href={`tel:${PHONE_HREF}`}
+            />
             <ChannelRow label="Instagram" value="@houseofflagstn" href={INSTAGRAM_URL} external />
             <ChannelRow label="TikTok" value="@houseofflagstn" href={TIKTOK_URL} external />
           </ul>
@@ -125,9 +131,7 @@ function Contact() {
           <p className="text-[10px] uppercase tracking-[0.5em] text-muted-foreground">
             {t("contact.formTag")}
           </p>
-          <h2 className="mt-4 font-display text-3xl md:text-4xl">
-            {t("contact.formTitle")}
-          </h2>
+          <h2 className="mt-4 font-display text-3xl md:text-4xl">{t("contact.formTitle")}</h2>
 
           {submitted ? (
             <div className="mt-10 border hairline p-8 text-center">
@@ -135,19 +139,25 @@ function Contact() {
                 ● {t("contact.successTag")}
               </p>
               <p className="mt-6 font-display text-3xl">{t("contact.successTitle")}</p>
-              <p className="mt-4 text-sm text-muted-foreground">
-                {t("contact.successBody")}
-              </p>
+              <p className="mt-4 text-sm text-muted-foreground">{t("contact.successBody")}</p>
+              {emailWarning && (
+                <p role="status" className="mt-4 text-sm ember-text">
+                  {t("contact.emailWarning")}
+                </p>
+              )}
               <button
                 type="button"
-                onClick={() => setSubmitted(false)}
+                onClick={() => {
+                  setSubmitted(false);
+                  setEmailWarning(false);
+                }}
                 className="mt-8 border hairline px-6 py-3 text-[10px] uppercase tracking-[0.4em] transition-colors hover:bg-foreground hover:text-background"
               >
                 {t("contact.sendAnother")}
               </button>
             </div>
           ) : (
-            <form onSubmit={onSubmit} className="mt-8 space-y-8">
+            <form id="contact-form" onSubmit={onSubmit} className="mt-8 space-y-8">
               <Field
                 label={t("contact.fullName")}
                 value={form.full_name}
@@ -202,9 +212,7 @@ function ChannelRow({
 }) {
   return (
     <li className="flex flex-col items-start gap-2 border-b hairline pb-6 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-      <span className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
-        {label}
-      </span>
+      <span className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">{label}</span>
       <a
         href={href}
         target={external ? "_blank" : undefined}

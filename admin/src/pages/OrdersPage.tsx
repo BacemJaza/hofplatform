@@ -162,8 +162,8 @@ export function OrdersPage() {
       ) : filtered.length === 0 ? (
         <EmptyState message="No orders match your filters." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <table className="w-full min-w-[960px] text-left text-sm">
             <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th className="px-4 py-3 font-medium">Reference</th>
@@ -190,6 +190,9 @@ export function OrdersPage() {
                         return (
                           <div key={item.slug}>
                             <p className="font-medium">{item.slug} — Qty: {item.qty}</p>
+                            {item.is_pre_order && (
+                              <Badge tone="warning">Pre-order</Badge>
+                            )}
                             <p className="text-muted">With support: {supportQty} · Without support: {item.qty - supportQty}</p>
                           </div>
                         );

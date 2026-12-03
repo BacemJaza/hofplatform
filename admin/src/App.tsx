@@ -15,6 +15,9 @@ import { FacturationPage } from "@/pages/FacturationPage";
 import { ExpenseFormPage } from "@/pages/ExpenseFormPage";
 import { DiscountsPage } from "@/pages/DiscountsPage";
 import { DiscountFormPage } from "@/pages/DiscountFormPage";
+import { CollaboratorsPage } from "@/pages/CollaboratorsPage";
+import { CollaboratorFormPage } from "@/pages/CollaboratorFormPage";
+import { CollaboratorDetailPage } from "@/pages/CollaboratorDetailPage";
 
 export function App() {
   return (
@@ -37,6 +40,10 @@ export function App() {
               <Route path="/discounts" element={<DiscountsPage />} />
               <Route path="/discounts/new" element={<DiscountFormPage />} />
               <Route path="/discounts/:id/edit" element={<DiscountFormPage />} />
+              <Route path="/collaborators" element={<CollaboratorsPage />} />
+              <Route path="/collaborators/new" element={<CollaboratorFormPage />} />
+              <Route path="/collaborators/:id/edit" element={<CollaboratorFormPage />} />
+              <Route path="/collaborators/:id" element={<CollaboratorDetailPage />} />
               <Route path="/sales" element={<SalesPage />} />
               <Route path="/facturation" element={<FacturationPage />} />
               <Route path="/facturation/new" element={<ExpenseFormPage />} />

@@ -4,6 +4,7 @@ import { Modal } from "@/components/Modal";
 import { PrintPreview } from "@/components/PrintPreview";
 import { Button, ErrorBanner, Field, InfoTooltip, Input, Select } from "@/components/ui";
 import { loadPrintImage, resolveProductImageUrl } from "@/lib/load-print-image";
+import { formatCategoryLabel } from "@/lib/format";
 import {
   DEFAULT_PRINT_SETTINGS,
   DPI_TOOLTIP_TEXT,
@@ -170,7 +171,7 @@ export function PrintPrepareModal({ product, onClose }: PrintPrepareModalProps) 
             </div>
             <div className="min-w-0">
               <p className="truncate font-medium">{product.name}</p>
-              <p className="truncate text-xs text-muted">{product.label}</p>
+              <p className="truncate text-xs text-muted">{formatCategoryLabel(product.label)}</p>
             </div>
           </div>
 

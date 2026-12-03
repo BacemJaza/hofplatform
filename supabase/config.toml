@@ -6,6 +6,12 @@ verify_jwt = false
 [functions.send-pre-order-confirmation-email]
 verify_jwt = false
 
+[functions.send-collaborator-email]
+verify_jwt = true
+
+[functions.send-contact-form-email]
+verify_jwt = true
+
 [functions.send-test-email]
 verify_jwt = false
 

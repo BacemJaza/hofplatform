@@ -7,16 +7,16 @@ import { fetchDeliveryFeeTND } from "@/lib/settings.server";
 // import { sendOrderEmails } from "../server/notifications.server";
 import { sendCheckoutSuccessEmail } from "../server/notifications.server";
 import {
-  calculateDiscountAmount,
   findActiveDiscountByCode,
-  incrementDiscountUsage,
-  normalizePromoCode,
+  findActivePublicDiscount,
 } from "@/lib/discounts.server";
+import { calculateDiscountAmount, normalizePromoCode } from "@/lib/discounts";
+import { enforcePublicSubmissionRateLimit } from "@/server/public-submission-rate-limit.server";
 
 const orderEmailDeduplicationWindowMs = 15_000;
 const recentOrderEmailRequests = new Map<
   string,
-  { orderRef: string; total: number; createdAt: number }
+  { orderRef: string; total: number; hasPreOrderItems: boolean; createdAt: number }
 >();
 
 function getOrderEmailDeduplicationKey(
@@ -57,6 +57,10 @@ const orderSchema = z.object({
 export const placeOrder = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => orderSchema.parse(input))
   .handler(async ({ data }) => {
+    if (!(await enforcePublicSubmissionRateLimit("order"))) {
+      return { ok: false as const, error: "Too many order attempts. Please try again later." };
+    }
+
     // Recompute items + total server-side from the canonical catalog + settings.
     // Anything from the client (price, total, delivery fee, status) is discarded.
     const validatedItems: Array<{
@@ -69,6 +73,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       support_name: string | null;
       support_unit_price_tnd: number;
       line_total_tnd: number;
+      is_pre_order: boolean;
     }> = [];
     let subtotal = 0;
 
@@ -78,13 +83,10 @@ export const placeOrder = createServerFn({ method: "POST" })
         return { ok: false as const, error: "Unknown product in cart." };
       }
 
-      if (pricing.quantity < item.qty) {
+      if (pricing.quantity > 0 && pricing.quantity < item.qty) {
         return {
           ok: false as const,
-          error:
-            pricing.quantity === 0
-              ? `${item.slug} is out of stock. Use pre-order instead.`
-              : `Not enough stock for ${item.slug}. Only ${pricing.quantity} left.`,
+          error: `Not enough stock for ${item.slug}. Only ${pricing.quantity} left.`,
         };
       }
 
@@ -111,9 +113,11 @@ export const placeOrder = createServerFn({ method: "POST" })
         support_name: withSupport ? pricing.supportName : null,
         support_unit_price_tnd: supportUnit,
         line_total_tnd: lineTotal,
+        is_pre_order: pricing.quantity === 0,
       });
     }
 
+    const hasPreOrderItems = validatedItems.some((item) => item.is_pre_order);
     const deliveryFee = await fetchDeliveryFeeTND();
 
     let promoCode: string | null = null;
@@ -122,18 +126,47 @@ export const placeOrder = createServerFn({ method: "POST" })
     let appliedDiscountId: string | null = null;
 
     if (data.promoCode?.trim()) {
-      const discount = await findActiveDiscountByCode(data.promoCode);
-      if (!discount) {
-        return { ok: false as const, error: "Invalid or inactive discount code." };
-      }
+        const discount = await findActiveDiscountByCode(
+          data.promoCode,
+          data.items.map((item) => item.slug),
+        );
+        if (!discount) {
+          return {
+            ok: false as const,
+            error: "This promo code is invalid, unavailable, or does not apply to your cart.",
+          };
+        }
 
-      promoCode = normalizePromoCode(discount.code);
-      discountPercent = discount.discountPercent;
-      discountAmount = calculateDiscountAmount(subtotal, discountPercent);
-      appliedDiscountId = discount.id;
+        promoCode = normalizePromoCode(discount.code);
+        discountPercent = discount.discountPercent;
+        const eligibleProductSlugs = discount.eligibleProductSlugs;
+        const eligibleSubtotal = eligibleProductSlugs
+          ? validatedItems
+              .filter((item) => eligibleProductSlugs.includes(item.slug))
+              .reduce((sum, item) => sum + item.line_total_tnd, 0)
+          : subtotal;
+        discountAmount = calculateDiscountAmount(
+          eligibleSubtotal,
+          discount.discountType,
+          discount.discountValue,
+        );
+        appliedDiscountId = discount.id;
+      }
+    else {
+      const publicDiscount = await findActivePublicDiscount();
+      if (publicDiscount) {
+        promoCode = normalizePromoCode(publicDiscount.code);
+        discountPercent = publicDiscount.discountValue;
+        discountAmount = calculateDiscountAmount(
+          subtotal,
+          "percentage",
+          publicDiscount.discountValue,
+        );
+        appliedDiscountId = publicDiscount.id;
+      }
     }
 
-    const total = subtotal - discountAmount + deliveryFee;
+      let total = subtotal - discountAmount + deliveryFee;
 
     const emailDeduplicationKey = getOrderEmailDeduplicationKey(
       {
@@ -158,41 +191,68 @@ export const placeOrder = createServerFn({ method: "POST" })
         ok: true as const,
         orderRef: existingOrderRequest.orderRef,
         total: existingOrderRequest.total,
+        hasPreOrderItems: existingOrderRequest.hasPreOrderItems,
       };
     }
 
     const orderRef = generateOrderRef();
-    recentOrderEmailRequests.set(emailDeduplicationKey, {
-      orderRef,
-      total,
-      createdAt: now,
-    });
-    setTimeout(() => {
-      recentOrderEmailRequests.delete(emailDeduplicationKey);
-    }, orderEmailDeduplicationWindowMs);
 
     let insertErrorMessage: string | null = null;
     let tableMissing = false;
 
     try {
-      const { error } = await getExternalSupabaseAdmin().from("orders").insert({
+      const orderPayload = {
         order_ref: orderRef,
         customer_name: data.name,
         email: data.email,
         phone: data.phone,
         city: data.city,
         address: data.address,
-        notes: data.notes ? data.notes : null,
+        notes: data.notes || null,
         items: validatedItems,
-        total,
-        delivery_fee: deliveryFee,
-        promo_code: promoCode,
-        discount_percent: discountPercent,
-        discount_amount: discountAmount,
         currency: "TND",
         status: "pending",
-      });
-      if (error) insertErrorMessage = error.message;
+      };
+
+      if (appliedDiscountId) {
+        const { data: applied, error } = await getExternalSupabaseAdmin().rpc(
+          "create_order_with_discount",
+          {
+            p_order: orderPayload,
+            p_discount_id: appliedDiscountId,
+            p_subtotal: subtotal,
+            p_delivery_fee: deliveryFee,
+          },
+        );
+        if (error) {
+          insertErrorMessage = error.message;
+        } else if (
+          applied &&
+          typeof applied === "object" &&
+          !Array.isArray(applied) &&
+          typeof applied.total === "number" &&
+          typeof applied.discount_amount === "number" &&
+          (typeof applied.discount_percent === "number" || applied.discount_percent === null) &&
+          typeof applied.promo_code === "string"
+        ) {
+          total = applied.total;
+          discountAmount = applied.discount_amount;
+          discountPercent = applied.discount_percent;
+          promoCode = applied.promo_code;
+        } else {
+          insertErrorMessage = "The discounted order could not be confirmed.";
+        }
+      } else {
+        const { error } = await getExternalSupabaseAdmin().from("orders").insert({
+          ...orderPayload,
+          total,
+          delivery_fee: deliveryFee,
+          promo_code: null,
+          discount_percent: null,
+          discount_amount: 0,
+        });
+        if (error) insertErrorMessage = error.message;
+      }
     } catch (err) {
       insertErrorMessage = err instanceof Error ? err.message : "Unknown error";
     }
@@ -206,6 +266,16 @@ export const placeOrder = createServerFn({ method: "POST" })
 
       if (!tableMissing) {
         console.error("placeOrder insert failed:", insertErrorMessage);
+        if (
+          insertErrorMessage.includes("promo code") ||
+          insertErrorMessage.includes("products in your cart") ||
+          insertErrorMessage.includes("decrease_product_stock")
+        ) {
+          return {
+            ok: false as const,
+            error: insertErrorMessage,
+          };
+        }
         const misconfigured =
           insertErrorMessage.includes("not configured") ||
           insertErrorMessage.includes("Missing Supabase");
@@ -224,6 +294,16 @@ export const placeOrder = createServerFn({ method: "POST" })
       };
     }
 
+    recentOrderEmailRequests.set(emailDeduplicationKey, {
+      orderRef,
+      total,
+      hasPreOrderItems,
+      createdAt: now,
+    });
+    setTimeout(() => {
+      recentOrderEmailRequests.delete(emailDeduplicationKey);
+    }, orderEmailDeduplicationWindowMs);
+
     // Resend order emails disabled for now.
     // try {
     //   await sendOrderEmails({
@@ -241,16 +321,13 @@ export const placeOrder = createServerFn({ method: "POST" })
     //   console.error("sendOrderEmails threw unexpectedly:", mailErr);
     // }
 
-    if (appliedDiscountId) {
-      await incrementDiscountUsage(appliedDiscountId);
-    }
-
     try {
       await sendCheckoutSuccessEmail({
         email: data.email,
         customerName: data.name,
         discountActivated: Boolean(promoCode),
         promoCode,
+        hasPreOrderItems,
       });
     } catch (mailErr) {
       console.error("sendCheckoutSuccessEmail failed:", mailErr);
@@ -265,5 +342,6 @@ export const placeOrder = createServerFn({ method: "POST" })
       promoCode,
       discountPercent,
       discountAmount,
+      hasPreOrderItems,
     };
   });

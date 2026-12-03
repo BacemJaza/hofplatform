@@ -3,7 +3,7 @@ import type { Request, Response, NextFunction } from "express";
 import { env } from "./env";
 
 const COOKIE_NAME = "hof_admin_session";
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 function sign(payload: string): string {
   return crypto.createHmac("sha256", env.sessionSecret).update(payload).digest("hex");

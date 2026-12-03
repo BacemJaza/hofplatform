@@ -1,8 +1,10 @@
-# Pre-Order System - Customer-Facing Implementation
+# Pre-Order System - Legacy Customer-Facing Implementation
 
-## ✅ COMPLETE - Pre-Order Button & Out-of-Stock Handling
+> **Status:** This document describes the original separate pre-order request flow and is retained as implementation history. Current pre-orders use the regular cart and checkout. See [PREORDER_QUICK_REFERENCE.md](./PREORDER_QUICK_REFERENCE.md) for the current workflow and release requirements.
 
-All customer-facing pre-order functionality has been successfully implemented.
+## Historical flow (superseded)
+
+The implementation details below describe the retired request-form workflow, not the current cart-based flow.
 
 ---
 

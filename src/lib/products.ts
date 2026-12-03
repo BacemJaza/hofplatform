@@ -28,6 +28,16 @@ export type Product = {
   support: ProductSupport;
 };
 
+export function formatCategoryLabel(label: string): string {
+  return label
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase()
+    .replace(/(^|[\s-])(\p{L})/gu, (_match, separator: string, letter: string) =>
+      separator + letter.toLocaleUpperCase(),
+    );
+}
+
 export function discountedPrice(price: string | number, discountPercent: number): number {
   const basePrice = typeof price === "number" ? price : Number(price) || 0;
   const percent = Math.min(100, Math.max(0, discountPercent || 0));

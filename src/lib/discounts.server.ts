@@ -1,47 +1,128 @@
 import { getExternalSupabaseAdmin } from "@/integrations/supabase/external-admin.server";
+import { normalizePromoCode } from "@/lib/discounts";
 
 export type DiscountRow = {
   id: string;
   code: string;
+  discount_type: "percentage" | "fixed";
+  discount_value: number;
   discount_percent: number;
   usage_count: number;
+  usage_limit: number | null;
+  max_uses_per_customer: number | null;
+  starts_at: string | null;
+  expires_at: string | null;
   is_active: boolean;
-  created_at: string;
-  updated_at: string;
+  is_public: boolean;
 };
 
 export type AppliedDiscount = {
   id: string;
   code: string;
-  discountPercent: number;
+  discountType: "percentage" | "fixed";
+  discountValue: number;
+  discountPercent: number | null;
+  eligibleProductSlugs: string[] | null;
 };
 
-export function normalizePromoCode(code: string): string {
-  return code.trim().toUpperCase();
-}
+export type PublicDiscount = {
+  id: string;
+  code: string;
+  discountType: "percentage";
+  discountValue: number;
+  expiresAt: string | null;
+};
 
-export function calculateDiscountAmount(subtotal: number, discountPercent: number): number {
-  return Math.round(subtotal * (discountPercent / 100));
+export async function findActivePublicDiscount(): Promise<PublicDiscount | null> {
+  const { data, error } = await getExternalSupabaseAdmin()
+    .from("discounts")
+    .select("id, code, discount_type, discount_value, usage_count, usage_limit, starts_at, expires_at, is_active, is_public")
+    .eq("is_public", true)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error) throw new Error(`Public discount lookup failed: ${error.message}`);
+  if (
+    !data ||
+    data.discount_type !== "percentage" ||
+    (data.starts_at && new Date(data.starts_at).getTime() > Date.now()) ||
+    (data.expires_at && new Date(data.expires_at).getTime() <= Date.now()) ||
+    (data.usage_limit != null && data.usage_count >= data.usage_limit)
+  ) {
+    return null;
+  }
+
+  const { data: linkedProducts, error: linksError } = await getExternalSupabaseAdmin()
+    .from("discount_products")
+    .select("product_id")
+    .eq("discount_id", data.id);
+  if (linksError) throw new Error(`Public discount eligibility lookup failed: ${linksError.message}`);
+  if ((linkedProducts?.length ?? 0) > 0) return null;
+
+  return {
+    id: data.id,
+    code: data.code,
+    discountType: "percentage",
+    discountValue: Number(data.discount_value),
+    expiresAt: data.expires_at,
+  };
 }
 
 export async function findActiveDiscountByCode(
   code: string,
+  productSlugs: string[] = [],
 ): Promise<AppliedDiscount | null> {
   const normalized = normalizePromoCode(code);
   if (!normalized) return null;
 
   const { data, error } = await getExternalSupabaseAdmin()
     .from("discounts")
-    .select("id, code, discount_percent, is_active")
-    .ilike("code", normalized)
+    .select(
+      "id, code, discount_type, discount_value, discount_percent, usage_count, usage_limit, starts_at, expires_at, max_uses_per_customer, is_active",
+    )
+    .eq("code", normalized)
     .maybeSingle();
 
-  if (error || !data || !data.is_active) return null;
+  if (error) throw new Error(`Promo code lookup failed: ${error.message}`);
+  if (
+    !data ||
+    !data.is_active ||
+    (data.starts_at && new Date(data.starts_at).getTime() > Date.now()) ||
+    (data.expires_at && new Date(data.expires_at).getTime() <= Date.now()) ||
+    (data.usage_limit != null && data.usage_count >= data.usage_limit)
+  ) {
+    return null;
+  }
+
+  const { data: linkedProducts, error: linksError } = await getExternalSupabaseAdmin()
+    .from("discount_products")
+    .select("product_id, product:products(slug)")
+    .eq("discount_id", data.id);
+  if (linksError) throw new Error(`Promo eligibility lookup failed: ${linksError.message}`);
+
+  const eligibleProductSlugs = (linkedProducts ?? [])
+    .map((link) => {
+      const product = Array.isArray(link.product) ? link.product[0] : link.product;
+      return product?.slug ?? null;
+    })
+    .filter((slug): slug is string => Boolean(slug));
+  const hasProductRestriction = (linkedProducts?.length ?? 0) > 0;
+
+  if (
+    hasProductRestriction &&
+    productSlugs.length > 0 &&
+    !productSlugs.some((slug) => eligibleProductSlugs.includes(slug))
+  ) {
+    return null;
+  }
 
   return {
     id: data.id,
     code: data.code,
-    discountPercent: Number(data.discount_percent),
+    discountType: data.discount_type,
+    discountValue: Number(data.discount_value),
+    discountPercent: data.discount_type === "percentage" ? Number(data.discount_value) : null,
+    eligibleProductSlugs: hasProductRestriction ? eligibleProductSlugs : null,
   };
 }
 

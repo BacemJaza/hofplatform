@@ -8,12 +8,29 @@ export function formatDate(iso: string): string {
   });
 }
 
+export function toLocalDateTimeInput(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 export function formatTnd(value: number): string {
   return `${Math.round(value)} TND`;
 }
 
 export function formatMoney(value: number, currency: string): string {
   return `${Math.round(value)} ${currency}`;
+}
+
+export function formatCategoryLabel(label: string): string {
+  return label
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase()
+    .replace(/(^|[\s-])(\p{L})/gu, (_match, separator: string, letter: string) =>
+      separator + letter.toLocaleUpperCase(),
+    );
 }
 
 export function generateOrderRef(): string {

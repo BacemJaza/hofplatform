@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import type { Product } from "@/lib/types";
-import { formatDate, formatTnd } from "@/lib/format";
+import { formatCategoryLabel, formatDate, formatTnd } from "@/lib/format";
 import {
   Badge,
   Button,
@@ -139,8 +139,8 @@ export function ProductsPage() {
       {filtered.length === 0 ? (
         <EmptyState message="No products found." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <table className="w-full min-w-[1100px] text-left text-sm">
             <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th className="px-4 py-3 font-medium">Product</th>
@@ -171,7 +171,7 @@ export function ProductsPage() {
                       </div>
                       <div>
                         <p className="font-medium">{product.name}</p>
-                        <p className="text-xs text-muted">{product.label}</p>
+                        <p className="text-xs text-muted">{formatCategoryLabel(product.label)}</p>
                       </div>
                     </div>
                   </td>

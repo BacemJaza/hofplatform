@@ -12,17 +12,15 @@ export class ProductFetchError extends Error {
 }
 
 const PRODUCT_COLUMNS =
-  "id,slug,name,label,width_cm,height_cm,price_eur,discount_percent,image_url,image_urls,story,tags,is_active,status,quantity,support_enabled,support_name,support_price_eur" as const;
+  "id,slug,name,label,price_eur,discount_percent,image_url,image_urls,story,tags,is_active,status,quantity,support_enabled,support_name,support_price_eur" as const;
 
 type ProductRow = {
   id: string;
   slug: string;
   name: string;
   label: string;
-  width_cm: number | null;
-  height_cm: number | null;
   price_eur: number;
-  discount_percent: number;
+  discount_percent: number | null;
   image_url: string;
   image_urls: string[] | null;
   story: string;
@@ -38,10 +36,8 @@ type ProductRow = {
 const LOCAL_PRODUCT_IMAGES: Record<string, string> = {
   "https://i.postimg.cc/ZKLFPYKW/Messenger-creation-C8CF47C9-82E2-492F-9C90-336BF1048C7C.jpg":
     "/product-images/featured.webp",
-  "https://i.postimg.cc/zBfws4v6/chat-bonnet-design.png":
-    "/product-images/chat-bonnet.webp",
-  "https://i.postimg.cc/PxFzSQWf/tunisian-vase-design.png":
-    "/product-images/tunisian-vase.webp",
+  "https://i.postimg.cc/zBfws4v6/chat-bonnet-design.png": "/product-images/chat-bonnet.webp",
+  "https://i.postimg.cc/PxFzSQWf/tunisian-vase-design.png": "/product-images/tunisian-vase.webp",
   "https://i.postimg.cc/4N8PyZ7P/desenio-1.png": "/product-images/desenio-1.webp",
   "https://i.postimg.cc/7PzbbNCx/desenio-8.png": "/product-images/desenio-8.webp",
   "https://i.postimg.cc/hjSMhGsW/better-call-saul-characters.png":
@@ -70,8 +66,6 @@ function normalizeProduct(row: ProductRow): Product {
     slug: row.slug,
     name: row.name,
     label: row.label,
-    width_cm: Number(row.width_cm ?? 90),
-    height_cm: Number(row.height_cm ?? 140),
     price: String(row.price_eur),
     discount_percent: Number(row.discount_percent ?? 0),
     image: images[0] ?? row.image_url,
@@ -83,7 +77,7 @@ function normalizeProduct(row: ProductRow): Product {
     quantity: row.quantity ?? 0,
     support: {
       enabled: supportEnabled,
-      name: supportEnabled ? (row.support_name?.trim() || "Support") : "",
+      name: supportEnabled ? row.support_name?.trim() || "Support" : "",
       price: supportEnabled ? String(row.support_price_eur ?? 0) : "0",
     },
   };

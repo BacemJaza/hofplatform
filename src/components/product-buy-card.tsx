@@ -1,11 +1,18 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { Product } from "@/lib/products";
-import { discountedPrice, pickHoverImage, productImages, canPreOrder } from "@/lib/products";
-import { formatTND } from "@/lib/price";
+import {
+  canPreOrder,
+  formatCategoryLabel,
+  discountedPrice,
+  pickHoverImage,
+  productImages,
+} from "@/lib/products";
+import { formatTND, parsePrice } from "@/lib/price";
 import { useCart } from "@/stores/cart-store";
 import { useT } from "@/hooks/use-language";
 import { ProductImage } from "@/components/product-image";
+import { ProductSaleBadge } from "@/components/product-sale-badge";
 
 /**
  * Landing-page product card with an inline quantity counter and a Buy button
@@ -13,7 +20,13 @@ import { ProductImage } from "@/components/product-image";
  * `<ProductCard>` on the home grid. Keeps the existing cart store + checkout
  * flow intact — this just sets the cart to {qty} of this product and navigates.
  */
-export function ProductBuyCard({ product }: { product: Product }) {
+export function ProductBuyCard({
+  product,
+  publicDiscountPercent = 0,
+}: {
+  product: Product;
+  publicDiscountPercent?: number;
+}) {
   const t = useT();
   const navigate = useNavigate();
   const items = useCart((s) => s.items);
@@ -43,8 +56,16 @@ export function ProductBuyCard({ product }: { product: Product }) {
   const dec = () => setLocalQty((q) => Math.max(1, q - 1));
   const inc = () => setLocalQty((q) => Math.min(20, q + 1));
 
-  const currentPrice = discountedPrice(product.price, product.discount_percent);
-  const lineTotal = currentPrice * qty;
+  const saleUnitPrice = discountedPrice(
+    discountedPrice(product.price, product.discount_percent),
+    publicDiscountPercent,
+  );
+  const lineTotal = saleUnitPrice * qty;
+  const basePrice = Number(product.price) || 0;
+  const hasSale = saleUnitPrice < basePrice;
+  const saleDiscountPercent = hasSale
+    ? Math.round(((basePrice - saleUnitPrice) / basePrice) * 100)
+    : 0;
 
   const onBuy = () => {
     // Replace any prior cart state for this slug with the chosen qty.
@@ -63,29 +84,29 @@ export function ProductBuyCard({ product }: { product: Product }) {
         to="/product/$slug"
         params={{ slug: product.slug }}
         className="group block"
-        aria-label={`${product.name} — view details`}
+        aria-label={`${product.name} — ${t("product.viewDetails")}`}
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
       >
         <div className="relative aspect-[3/4] overflow-hidden bg-card sm:aspect-[4/5]">
           <ProductImage
             src={displaySrc}
-            alt={`${product.name} fabric flag hanging on a wall`}
+            alt={t("product.imageAlt").replace("{name}", product.name)}
             loading="eager"
             fetchPriority="high"
             sizes="(min-width: 640px) 520px, 100vw"
             className="h-full w-full object-cover transition-[transform,opacity] duration-700 ease-out group-hover:scale-105"
           />
           <div className="absolute inset-0 from-background/40 via-transparent to-transparent opacity-60 transition-opacity duration-700 group-hover:opacity-30" />
-          <div className="absolute left-4 top-4 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+          <div className="absolute left-4 top-4 text-xs uppercase tracking-[0.2em] text-muted-foreground">
             /01
           </div>
-          <div className="absolute right-4 top-4 text-[10px] uppercase tracking-[0.3em] ember-text">
-            ● Limited
+          <div className="absolute right-4 top-4 text-xs uppercase tracking-[0.2em] ember-text">
+            ● {t("product.limited")}
           </div>
-          {product.discount_percent > 0 && (
-            <div className="absolute bottom-4 left-4 bg-ember px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-background">
-              {product.discount_percent}% off
+          {hasSale && (
+            <div className="absolute bottom-4 left-4">
+              <ProductSaleBadge discountPercent={saleDiscountPercent} />
             </div>
           )}
         </div>
@@ -94,69 +115,61 @@ export function ProductBuyCard({ product }: { product: Product }) {
       <div className="mt-5 flex items-start justify-between gap-4 sm:mt-6">
         <div>
           <h3 className="font-display text-xl sm:text-2xl">{product.name}</h3>
-          <p className="mt-1 text-[10px] uppercase tracking-[0.25em] text-muted-foreground sm:text-[11px]">
-            {product.label}
+          <p className="mt-1 text-xs uppercase tracking-[0.2em] text-muted-foreground">
+            <span className="normal-case">{formatCategoryLabel(product.label)}</span>
           </p>
         </div>
-        <div className="text-right font-display text-lg text-foreground sm:text-xl">
-          {product.discount_percent > 0 && (
-            <span className="block text-xs text-muted-foreground line-through">
-              {formatTND(product.price)}
-            </span>
+        <p className="flex flex-wrap items-baseline justify-end gap-2 font-display text-lg sm:text-xl">
+          {hasSale ? (
+            <>
+              <span className="text-xs text-muted-foreground line-through">{formatTND(product.price)}</span>
+              <span className="text-foreground">{formatTND(saleUnitPrice)}</span>
+            </>
+          ) : (
+            <span className="text-foreground">{formatTND(product.price)}</span>
           )}
-          {formatTND(currentPrice)}
-        </div>
+        </p>
       </div>
 
       {/* Qty + Buy or Pre-Order */}
-      {canPreOrder(product) ? (
-        <Link
-          to="/pre-order"
-          search={{ slug: product.slug }}
-          className="mt-5 block border hairline px-4 py-4 text-center text-[10px] uppercase tracking-[0.25em] transition-colors hover:bg-foreground hover:text-background sm:mt-6 sm:px-8 sm:text-xs sm:tracking-[0.4em]"
+      <div className="mt-5 flex flex-col gap-3 sm:mt-6 sm:flex-row sm:items-stretch sm:gap-4">
+        <div
+          className="flex items-center justify-between border hairline sm:justify-start"
+          aria-label={t("cart.quantitySelector")}
         >
-          Pre-Order — {formatTND(currentPrice)}
-        </Link>
-      ) : (
-        <div className="mt-5 flex flex-col gap-3 sm:mt-6 sm:flex-row sm:items-stretch sm:gap-4">
-          <div
-            className="flex items-center justify-between border hairline sm:justify-start"
-            aria-label="Quantity selector"
-          >
-            <button
-              type="button"
-              onClick={dec}
-              disabled={qty <= 1}
-              className="px-4 py-3 text-sm transition-colors hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Decrease quantity"
-            >
-              −
-            </button>
-            <span className="min-w-10 px-2 text-center font-display text-lg">
-              {qty}
-            </span>
-            <button
-              type="button"
-              onClick={inc}
-              disabled={qty >= 20}
-              className="px-4 py-3 text-sm transition-colors hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Increase quantity"
-            >
-              +
-            </button>
-          </div>
-
           <button
             type="button"
-            onClick={onBuy}
-            className="flex-1 whitespace-nowrap border hairline px-4 py-4 text-[10px] uppercase tracking-[0.25em] transition-colors hover:bg-foreground hover:text-background sm:px-8 sm:text-xs sm:tracking-[0.4em]"
+            onClick={dec}
+            disabled={qty <= 1}
+            className="px-4 py-3 text-sm transition-colors hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label={t("cart.decrease")}
           >
-            {t("buy.cta")} — {formatTND(lineTotal)}
+            −
+          </button>
+          <span className="min-w-10 px-2 text-center font-display text-lg">
+            {qty}
+          </span>
+          <button
+            type="button"
+            onClick={inc}
+            disabled={qty >= 20}
+            className="px-4 py-3 text-sm transition-colors hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label={t("cart.increase")}
+          >
+            +
           </button>
         </div>
-      )}
 
-      <p className="mt-4 text-[9px] uppercase tracking-[0.35em] ember-text sm:text-[10px] sm:tracking-[0.4em]">
+        <button
+          type="button"
+          onClick={onBuy}
+          className="flex-1 border hairline px-4 py-4 text-[10px] uppercase tracking-[0.2em] transition-colors hover:bg-foreground hover:text-background sm:px-8 sm:text-sm sm:tracking-[0.3em]"
+        >
+          {canPreOrder(product) ? t("buy.preOrder") : t("buy.cta")} — {formatTND(lineTotal)}
+        </button>
+      </div>
+
+      <p className="mt-4 text-xs uppercase tracking-[0.25em] ember-text sm:tracking-[0.3em]">
         {t("cart.noRestock")}
       </p>
     </article>

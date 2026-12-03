@@ -3,11 +3,20 @@ import { useCart } from "@/stores/cart-store";
 import { useEffect } from "react";
 import { formatTND } from "@/lib/price";
 import { discountedPrice } from "@/lib/products";
+import { calculateDiscountAmount } from "@/lib/discounts";
 import { useT } from "@/hooks/use-language";
 
-export function CartDrawer() {
+export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercent?: number }) {
   const { items, open, setOpen, setQty, setWithSupport, setSupportQty, remove, total } = useCart();
   const t = useT();
+  const itemCount = items.reduce((count, item) => count + item.qty, 0);
+  const subtotalBeforeCampaign = total();
+  const campaignDiscount = calculateDiscountAmount(
+    subtotalBeforeCampaign,
+    "percentage",
+    publicDiscountPercent,
+  );
+  const subtotalAfterCampaign = subtotalBeforeCampaign - campaignDiscount;
 
   useEffect(() => {
     if (open) {
@@ -37,10 +46,11 @@ export function CartDrawer() {
           open ? "translate-x-0" : "translate-x-full"
         }`}
         aria-hidden={!open}
+        inert={!open}
       >
         <div className="flex items-center justify-between border-b hairline px-6 py-5">
           <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
-            {t("bag.label")} — {items.length} {items.length === 1 ? t("bag.piece") : t("bag.pieces")}
+            {t("bag.label")} — {itemCount} {itemCount === 1 ? t("bag.piece") : t("bag.pieces")}
           </p>
           <button
             type="button"
@@ -54,9 +64,7 @@ export function CartDrawer() {
         {items.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
             <p className="font-display text-5xl">{t("bag.empty")}</p>
-            <p className="max-w-xs text-sm text-muted-foreground">
-              {t("bag.emptyText")}
-            </p>
+            <p className="max-w-xs text-sm text-muted-foreground">{t("bag.emptyText")}</p>
             <Link
               to="/drops"
               onClick={() => setOpen(false)}
@@ -77,22 +85,28 @@ export function CartDrawer() {
                       onClick={() => setOpen(false)}
                       className="block h-28 w-24 shrink-0 overflow-hidden bg-card"
                     >
-                      <img
-                        src={it.image}
-                        alt={it.name}
-                        className="h-full w-full object-cover"
-                      />
+                      <img src={it.image} alt={it.name} className="h-full w-full object-cover" />
                     </Link>
                     <div className="flex flex-1 flex-col justify-between">
                       <div>
                         <p className="font-display text-lg">{it.name}</p>
+                        {it.isPreOrder && (
+                          <p className="mt-1 text-[9px] uppercase tracking-[0.3em] ember-text">
+                            {t("checkout.preOrderItem")}
+                          </p>
+                        )}
                         <p className="mt-1 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
-                          {it.discount_percent > 0 && (
+                          {(it.discount_percent > 0 || publicDiscountPercent > 0) && (
                             <span className="mr-2 line-through">{formatTND(it.price)}</span>
                           )}
-                          {formatTND(discountedPrice(it.price, it.discount_percent))}
-                          {it.withSupport && it.supportEnabled
-                            ? ` + ${it.supportName || t("support.label")}`
+                          {formatTND(
+                            discountedPrice(
+                              discountedPrice(it.price, it.discount_percent),
+                              publicDiscountPercent,
+                            ),
+                          )}
+                          {it.withSupport && it.supportEnabled && it.supportQty > 0
+                            ? ` + ${it.supportName || t("support.label")}: ${formatTND(it.supportPrice)} × ${it.supportQty}`
                             : ""}
                         </p>
                       </div>
@@ -143,7 +157,9 @@ export function CartDrawer() {
                                 min="0"
                                 max={it.qty}
                                 value={it.supportQty}
-                                onChange={(event) => setSupportQty(it.slug, Number(event.target.value))}
+                                onChange={(event) =>
+                                  setSupportQty(it.slug, Number(event.target.value))
+                                }
                                 className="w-16 border hairline bg-transparent px-2 py-1 text-center text-xs text-foreground"
                               />
                             </label>
@@ -161,8 +177,16 @@ export function CartDrawer() {
                 <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
                   {t("checkout.subtotal")}
                 </p>
-                <p className="font-display text-2xl">{formatTND(total())}</p>
+                <p className="font-display text-2xl">{formatTND(subtotalAfterCampaign)}</p>
               </div>
+              {campaignDiscount > 0 && (
+                <div className="flex items-baseline justify-between text-[10px] uppercase tracking-[0.2em] ember-text">
+                  <p>
+                    {publicDiscountPercent}% {t("campaign.off")}
+                  </p>
+                  <p>-{formatTND(campaignDiscount)}</p>
+                </div>
+              )}
               <p className="mt-2 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
                 {t("checkout.deliveryAtCheckout")}
               </p>

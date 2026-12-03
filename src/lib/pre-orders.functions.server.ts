@@ -5,6 +5,7 @@ import { generatePreOrderRef } from "../server/orders.server";
 import { fetchDeliveryFeeTND } from "@/lib/settings.server";
 import { getCanonicalProductPricing } from "../server/orders.server";
 import { sendPreOrderConfirmationEmail } from "../server/notifications.server";
+import { enforcePublicSubmissionRateLimit } from "@/server/public-submission-rate-limit.server";
 
 const preOrderEmailDeduplicationWindowMs = 15_000;
 const recentPreOrderEmailRequests = new Map<
@@ -20,9 +21,7 @@ function getPreOrderEmailDeduplicationKey(
   },
   total: number,
 ): string {
-  const itemKey = data.items
-    .map((item) => `${item.slug}:${item.qty}:${item.supportQty}`)
-    .join("|");
+  const itemKey = data.items.map((item) => `${item.slug}:${item.qty}:${item.supportQty}`).join("|");
   return `${data.email.toLowerCase()}:${data.phone}:${itemKey}:${total}`;
 }
 
@@ -43,12 +42,19 @@ const preOrderSchema = z.object({
       }),
     )
     .min(1)
-    .max(20),
+    .max(20)
+    .refine((items) => new Set(items.map((item) => item.slug)).size === items.length, {
+      message: "Each product may only appear once in a pre-order.",
+    }),
 });
 
 export const placePreOrder = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => preOrderSchema.parse(input))
   .handler(async ({ data }) => {
+    if (!(await enforcePublicSubmissionRateLimit("pre_order"))) {
+      return { ok: false as const, error: "Too many pre-order attempts. Please try again later." };
+    }
+
     // Recompute items + total server-side from the canonical catalog + settings.
     // Unlike orders, pre-orders do NOT reduce stock.
     const validatedItems: Array<{
@@ -70,10 +76,19 @@ export const placePreOrder = createServerFn({ method: "POST" })
         return { ok: false as const, error: "Unknown product in pre-order." };
       }
 
-      // Pre-orders allow even if out of stock
+      if (pricing.quantity !== 0) {
+        return {
+          ok: false as const,
+          error: `${item.slug} is no longer available for pre-order.`,
+        };
+      }
+
       const supportQty = item.supportQty ?? (item.withSupport ? item.qty : 0);
       if (supportQty < 0 || supportQty > item.qty) {
-        return { ok: false as const, error: "Support quantity must be between 0 and total quantity." };
+        return {
+          ok: false as const,
+          error: "Support quantity must be between 0 and total quantity.",
+        };
       }
       if (supportQty > 0 && !pricing.supportEnabled) {
         return { ok: false as const, error: "Support is not available for one of the products." };
@@ -81,13 +96,14 @@ export const placePreOrder = createServerFn({ method: "POST" })
 
       const withSupport = supportQty > 0 && pricing.supportEnabled;
       const supportUnit = withSupport ? pricing.supportPrice : 0;
-      const lineTotal = pricing.unitPrice * item.qty + supportUnit * supportQty;
+      const unitPrice = pricing.unitPrice;
+      const lineTotal = unitPrice * item.qty + supportUnit * supportQty;
       subtotal += lineTotal;
 
       validatedItems.push({
         slug: item.slug,
         qty: item.qty,
-        unit_price_tnd: pricing.unitPrice,
+        unit_price_tnd: unitPrice,
         with_support: withSupport,
         support_qty: supportQty,
         without_support_qty: item.qty - supportQty,
@@ -127,33 +143,27 @@ export const placePreOrder = createServerFn({ method: "POST" })
     }
 
     const preOrderRef = generatePreOrderRef();
-    recentPreOrderEmailRequests.set(emailDeduplicationKey, {
-      preOrderRef,
-      total,
-      createdAt: now,
-    });
-    setTimeout(() => {
-      recentPreOrderEmailRequests.delete(emailDeduplicationKey);
-    }, preOrderEmailDeduplicationWindowMs);
 
     let insertErrorMessage: string | null = null;
     let tableMissing = false;
 
     try {
-      const { error } = await getExternalSupabaseAdmin().from("pre_orders").insert({
-        pre_order_ref: preOrderRef,
-        customer_name: data.name,
-        email: data.email,
-        phone: data.phone,
-        city: data.city,
-        address: data.address,
-        notes: data.notes ? data.notes : null,
-        items: validatedItems,
-        total,
-        delivery_fee: deliveryFee,
-        currency: "TND",
-        status: "pending",
-      });
+      const { error } = await getExternalSupabaseAdmin()
+        .from("pre_orders")
+        .insert({
+          pre_order_ref: preOrderRef,
+          customer_name: data.name,
+          email: data.email,
+          phone: data.phone,
+          city: data.city,
+          address: data.address,
+          notes: data.notes ? data.notes : null,
+          items: validatedItems,
+          total,
+          delivery_fee: deliveryFee,
+          currency: "TND",
+          status: "pending",
+        });
       if (error) insertErrorMessage = error.message;
     } catch (err) {
       insertErrorMessage = err instanceof Error ? err.message : "Unknown error";
@@ -185,6 +195,15 @@ export const placePreOrder = createServerFn({ method: "POST" })
         error: "Could not save pre-order.",
       };
     }
+
+    recentPreOrderEmailRequests.set(emailDeduplicationKey, {
+      preOrderRef,
+      total,
+      createdAt: now,
+    });
+    setTimeout(() => {
+      recentPreOrderEmailRequests.delete(emailDeduplicationKey);
+    }, preOrderEmailDeduplicationWindowMs);
 
     try {
       await sendPreOrderConfirmationEmail({

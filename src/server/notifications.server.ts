@@ -32,12 +32,33 @@ export async function sendOrderEmails(_order: OrderNotificationInput): Promise<v
   return;
 }
 
-export async function sendFeedbackEmail(_input: {
+export async function sendFeedbackEmail(input: {
   full_name: string;
   email: string;
   notes: string;
-}): Promise<void> {
-  return;
+}): Promise<{ ownerEmailSent: boolean }> {
+  const sharedSecret = process.env.CHECKOUT_EMAIL_SECRET;
+  if (!sharedSecret) {
+    throw new Error("CHECKOUT_EMAIL_SECRET is not configured");
+  }
+
+  const { data, error } = await getExternalSupabaseAdmin().functions.invoke(
+    "send-contact-form-email",
+    {
+      body: input,
+      headers: { "x-contact-email-secret": sharedSecret },
+    },
+  );
+
+  if (error) {
+    throw new Error(`send-contact-form-email invoke failed: ${error.message}`);
+  }
+
+  if (!data || typeof data !== "object" || typeof data.ownerEmailSent !== "boolean") {
+    throw new Error("send-contact-form-email returned an invalid response");
+  }
+
+  return { ownerEmailSent: data.ownerEmailSent };
 }
 
 export async function sendCheckoutSuccessEmail(input: {
@@ -45,10 +66,19 @@ export async function sendCheckoutSuccessEmail(input: {
   customerName: string;
   discountActivated: boolean;
   promoCode: string | null;
+  hasPreOrderItems: boolean;
 }): Promise<void> {
+  const sharedSecret = process.env.CHECKOUT_EMAIL_SECRET;
+  if (!sharedSecret) {
+    throw new Error("CHECKOUT_EMAIL_SECRET is not configured");
+  }
+
   const { data, error } = await getExternalSupabaseAdmin().functions.invoke(
     "send-checkout-success-email",
-    { body: input },
+    {
+      body: input,
+      headers: { "x-checkout-email-secret": sharedSecret },
+    },
   );
 
   if (error) {

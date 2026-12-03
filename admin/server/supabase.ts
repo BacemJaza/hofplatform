@@ -17,6 +17,7 @@ export type ProductRow = {
   tags: string[];
   is_active: boolean;
   status: "active" | "inactive" | "coming_soon";
+  scheduled_activation_at: string | null;
   support_enabled: boolean;
   support_name: string | null;
   support_price_eur: number | null;
@@ -34,6 +35,7 @@ export type OrderItem = {
   without_support_qty?: number;
   support_name?: string | null;
   support_unit_price_tnd?: number;
+  is_pre_order?: boolean;
 };
 
 export type OrderRow = {
@@ -126,8 +128,16 @@ export type PreOrderRow = {
 export type DiscountRow = {
   id: string;
   code: string;
+  discount_type: "percentage" | "fixed";
+  discount_value: number;
   discount_percent: number;
+  is_public: boolean;
   usage_count: number;
+  starts_at: string | null;
+  expires_at: string | null;
+  usage_limit: number | null;
+  max_uses_per_customer: number | null;
+  collaborator_id: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;

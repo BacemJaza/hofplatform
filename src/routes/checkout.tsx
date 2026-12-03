@@ -5,18 +5,20 @@ import { formatTND, parsePrice } from "@/lib/price";
 import { useT } from "@/hooks/use-language";
 import { placeOrder } from "@/lib/orders.functions.server";
 import { validatePromoCode } from "@/lib/discounts.functions.server";
-import { calculateDiscountAmount } from "@/lib/discounts.server";
+import { calculateDiscountAmount } from "@/lib/discounts";
+import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 import { getDeliveryFee } from "@/lib/settings.server";
 import { getActiveProducts } from "@/lib/products.server";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/checkout")({
   loader: async () => {
-    const [deliveryFee, products] = await Promise.all([
+    const [deliveryFee, products, publicDiscount] = await Promise.all([
       getDeliveryFee(),
       getActiveProducts(),
+      getActivePublicDiscount(),
     ]);
-    return { deliveryFee, products };
+    return { deliveryFee, products, publicDiscount };
   },
   head: () => ({
     meta: [
@@ -24,35 +26,27 @@ export const Route = createFileRoute("/checkout")({
       {
         name: "description",
         content:
-          "Complete your HOUSE OF FLAGS order. Limited fabric flags shipped from Tunis. Limited restocks.",
+          "Complete your HOUSE OF FLAGS order. Explore limited-release fabric wall art and review your order details.",
       },
       { property: "og:title", content: "Checkout — HOUSE OF FLAGS" },
       {
         property: "og:description",
-        content: "Claim your flag before it disappears.",
+        content: "Review your order and submit your details to complete your purchase.",
       },
     ],
   }),
   component: Checkout,
 });
 
-const PHRASES = [
-  "Stay loud. Stay quiet. Stay yours.",
-  "No restocks. No regrets.",
-  "We move slow. We move sure.",
-  "The thing carries weight.",
-  "No restocks. No regrets.",
-];
-
 function Checkout() {
   const navigate = useNavigate();
-  const { deliveryFee, products } = Route.useLoaderData();
+  const { deliveryFee, products, publicDiscount } = Route.useLoaderData();
   const { items, subtotal, clear, setWithSupport, setSupportQty, lineUnitPrice, syncCatalog } = useCart();
   const t = useT();
   const [submitted, setSubmitted] = useState(false);
+  const [submittedWithPreOrder, setSubmittedWithPreOrder] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [orderRef, setOrderRef] = useState("");
-  const [phrase, setPhrase] = useState(PHRASES[0]);
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -64,7 +58,9 @@ function Checkout() {
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<{
     code: string;
-    discountPercent: number;
+    discountType: "percentage" | "fixed";
+    discountValue: number;
+    eligibleProductSlugs: string[] | null;
   } | null>(null);
   const [promoMessage, setPromoMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [promoLoading, setPromoLoading] = useState(false);
@@ -74,16 +70,28 @@ function Checkout() {
   }, [products, syncCatalog]);
 
   const itemsSubtotal = subtotal();
+  const eligibleProductSlugs = appliedPromo?.eligibleProductSlugs;
+  const promoEligibleSubtotal = eligibleProductSlugs
+    ? items
+        .filter((item) => eligibleProductSlugs.includes(item.slug))
+        .reduce((sum, item) => sum + lineUnitPrice(item), 0)
+    : itemsSubtotal;
   const discountAmount = appliedPromo
-    ? calculateDiscountAmount(itemsSubtotal, appliedPromo.discountPercent)
-    : 0;
+    ? calculateDiscountAmount(
+        promoEligibleSubtotal,
+        appliedPromo.discountType,
+        appliedPromo.discountValue,
+      )
+    : publicDiscount
+      ? calculateDiscountAmount(itemsSubtotal, "percentage", publicDiscount.discountValue)
+      : 0;
   const discountedSubtotal = itemsSubtotal - discountAmount;
   const orderTotal = discountedSubtotal + deliveryFee;
 
   const applyPromoCode = async () => {
     const code = promoInput.trim();
     if (!code) {
-      setPromoMessage({ type: "error", text: "Enter a promo code." });
+      setPromoMessage({ type: "error", text: t("checkout.enterPromo") });
       return;
     }
 
@@ -91,7 +99,9 @@ function Checkout() {
     setPromoMessage(null);
 
     try {
-      const result = await validatePromoCode({ data: { code } });
+      const result = await validatePromoCode({
+        data: { code, productSlugs: items.map((item) => item.slug) },
+      });
       if (!result.ok) {
         setAppliedPromo(null);
         setPromoMessage({ type: "error", text: result.error });
@@ -100,12 +110,14 @@ function Checkout() {
 
       setAppliedPromo({
         code: result.code,
-        discountPercent: result.discountPercent,
+        discountType: result.discountType,
+        discountValue: result.discountValue,
+        eligibleProductSlugs: result.eligibleProductSlugs,
       });
       setPromoInput(result.code);
-      setPromoMessage({ type: "success", text: "Discount code activated" });
+      setPromoMessage({ type: "success", text: t("checkout.promoApplied") });
     } catch {
-      setPromoMessage({ type: "error", text: "Could not validate promo code. Try again." });
+      setPromoMessage({ type: "error", text: t("checkout.promoInvalid") });
     } finally {
       setPromoLoading(false);
     }
@@ -121,50 +133,13 @@ function Checkout() {
     e.preventDefault();
     if (submitting) return;
 
-    // Check for out-of-stock items or insufficient stock
-    const outOfStockItems: typeof items = [];
-    const insufficientStockItems: typeof items = [];
-
-    items.forEach((item) => {
+    const overAvailableItems = items.filter((item) => {
       const product = products.find((p) => p.slug === item.slug);
-      if (!product) return;
-
-      if (product.quantity === 0) {
-        outOfStockItems.push(item);
-      } else if (item.qty > product.quantity) {
-        insufficientStockItems.push(item);
-      }
+      return product != null && product.quantity > 0 && item.qty > product.quantity;
     });
 
-    // If any items have insufficient stock, redirect to preorder
-    if (insufficientStockItems.length > 0) {
-      const insufficientNames = insufficientStockItems
-        .map((item) => {
-          const product = products.find((p) => p.slug === item.slug);
-          return product?.name || item.slug;
-        })
-        .join(", ");
-
+    if (overAvailableItems.length > 0) {
       toast.error(t("checkout.exceedsAvailable"));
-      
-      // Redirect to preorder with first insufficient item
-      if (insufficientStockItems[0]) {
-        navigate({ to: "/pre-order", search: { slug: insufficientStockItems[0].slug } });
-      }
-      return;
-    }
-
-    if (outOfStockItems.length > 0) {
-      const outOfStockNames = outOfStockItems
-        .map((item) => {
-          const product = products.find((p) => p.slug === item.slug);
-          return product?.name || item.slug;
-        })
-        .join(", ");
-
-      toast.error(
-        `${outOfStockNames} ${outOfStockItems.length > 1 ? "are" : "is"} out of stock. Please use Pre-Order instead.`,
-      );
       return;
     }
 
@@ -189,19 +164,19 @@ function Checkout() {
       });
 
       if (!result.ok) {
-        toast.error(result.error || "Couldn't place your order. Try again in a sec.");
+        toast.error(result.error || t("checkout.orderError"));
         setSubmitting(false);
         return;
       }
 
       setOrderRef(result.orderRef);
-      setPhrase(PHRASES[Math.floor(Math.random() * PHRASES.length)]);
+      setSubmittedWithPreOrder(result.hasPreOrderItems);
       setSubmitted(true);
       clear();
       if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       console.error("Order submission failed:", err);
-      toast.error("Couldn't place your order. Try again in a sec.");
+      toast.error(t("checkout.orderError"));
     } finally {
       setSubmitting(false);
     }
@@ -209,36 +184,45 @@ function Checkout() {
 
   if (submitted) {
     return (
-      <article className="pt-32">
-        <section className="mx-auto flex max-w-[760px] flex-col items-center px-6 py-24 text-center md:px-10">
-          <p className="text-[10px] uppercase tracking-[0.5em] ember-text">
+      <article className="pt-24 md:pt-32">
+        <section className="mx-auto flex max-w-[760px] flex-col items-center px-4 py-12 text-center sm:px-6 sm:py-16 md:px-10 md:py-24">
+          <p className="text-[9px] uppercase tracking-[0.25em] ember-text sm:text-[10px] sm:tracking-[0.5em]">
             {t("checkout.received")}
           </p>
-          <h1 className="mt-8 font-display text-7xl leading-[0.9] md:text-9xl">
+          <h1 className="mt-5 font-display text-5xl leading-[0.9] sm:mt-8 sm:text-7xl md:text-9xl">
             {t("checkout.inA")}
             <br />
             {t("checkout.inB")}
           </h1>
-          <p className="mt-10 max-w-md text-base leading-relaxed text-muted-foreground">
+          <p className="mt-6 max-w-md text-sm leading-relaxed text-muted-foreground sm:mt-10 sm:text-base">
             {t("checkout.confirm")}
           </p>
-          <p className="mt-8 font-display text-2xl text-foreground">"{phrase}"</p>
+          {submittedWithPreOrder && (
+            <p className="mt-4 max-w-md text-sm leading-relaxed ember-text sm:mt-5">
+              {t("checkout.preOrderNotice")}
+            </p>
+          )}
+          <p className="mt-6 font-display text-xl text-foreground sm:mt-8 sm:text-2xl">
+            {t("checkout.yezzi")}
+          </p>
 
-          <div className="mt-12 w-full max-w-sm border hairline">
-            <div className="flex items-center justify-between px-5 py-4 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+          <div className="mt-8 w-full max-w-sm border hairline sm:mt-12">
+            <div className="flex flex-col items-start gap-1 px-4 py-3 text-left text-[9px] uppercase tracking-[0.2em] text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-4 sm:text-[10px] sm:tracking-[0.3em]">
               <span>{t("checkout.ref")}</span>
-              <span className="font-display text-base text-foreground">{orderRef}</span>
+              <span className="min-w-0 break-all font-display text-sm text-foreground sm:text-base">
+                {orderRef}
+              </span>
             </div>
           </div>
 
-          <div className="mt-16 flex flex-col items-center gap-6">
-            <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
+          <div className="mt-10 flex w-full flex-col items-center gap-4 sm:mt-16 sm:gap-6">
+            <p className="text-[9px] uppercase tracking-[0.25em] text-muted-foreground sm:text-[10px] sm:tracking-[0.4em]">
               {t("checkout.yezzi")}
             </p>
             <button
               type="button"
               onClick={() => navigate({ to: "/drops" })}
-              className="border hairline px-10 py-4 text-xs uppercase tracking-[0.4em] transition-colors hover:bg-foreground hover:text-background"
+              className="min-h-11 w-full max-w-sm border hairline px-6 py-3 text-[10px] uppercase tracking-[0.2em] transition-colors hover:bg-foreground hover:text-background sm:w-auto sm:px-10 sm:py-4 sm:text-xs sm:tracking-[0.4em]"
             >
               {t("checkout.back")}
             </button>
@@ -271,31 +255,38 @@ function Checkout() {
   }
 
   return (
-    <article className="pt-28">
-      <div className="mx-auto grid max-w-[1400px] grid-cols-1 gap-16 px-6 py-16 md:grid-cols-[1.2fr_1fr] md:px-10 md:py-24">
-        <div>
+    <article className="pt-24 md:pt-28">
+      <div className="mx-auto grid max-w-[1400px] grid-cols-1 gap-8 px-4 py-8 sm:px-6 md:grid-cols-[1.2fr_1fr] md:gap-16 md:px-10 md:py-24">
+        <div className="min-w-0">
           <p className="text-[10px] uppercase tracking-[0.5em] text-muted-foreground">
             {t("checkout.tag")}
           </p>
-          <h1 className="mt-6 font-display text-6xl leading-[0.9] md:text-7xl">
+          <h1 className="mt-4 font-display text-5xl leading-[0.95] sm:mt-6 sm:text-6xl md:text-7xl">
             {t("checkout.title")}
           </h1>
-          <p className="mt-6 max-w-md text-sm text-muted-foreground">
+          <p className="mt-4 max-w-md text-sm text-muted-foreground sm:mt-6">
             {t("checkout.intro")}
           </p>
+          {items.some((item) => item.isPreOrder) && (
+            <p className="mt-3 max-w-md border-l-2 border-accent pl-4 text-sm leading-relaxed ember-text sm:mt-4">
+              {t("checkout.preOrderNotice")}
+            </p>
+          )}
 
-          <form onSubmit={onSubmit} className="mt-12 space-y-8">
+          <form onSubmit={onSubmit} className="mt-8 space-y-6 md:mt-12 md:space-y-8">
             <Field
               label={t("checkout.name")}
               required
+              autoComplete="name"
               value={form.name}
               onChange={(v) => setForm({ ...form, name: v })}
             />
-            <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
               <Field
                 label={t("checkout.email")}
                 type="email"
                 required
+                autoComplete="email"
                 value={form.email}
                 onChange={(v) => setForm({ ...form, email: v })}
               />
@@ -303,20 +294,22 @@ function Checkout() {
                 label={t("checkout.phone")}
                 type="tel"
                 required
+                autoComplete="tel"
                 value={form.phone}
                 onChange={(v) => setForm({ ...form, phone: v })}
               />
             </div>
             <Field
               label={t("checkout.city")}
-              placeholder="Tunis, TN"
               required
+              autoComplete="address-level2"
               value={form.city}
               onChange={(v) => setForm({ ...form, city: v })}
             />
             <Field
               label={t("checkout.address")}
               required
+              autoComplete="street-address"
               value={form.address}
               onChange={(v) => setForm({ ...form, address: v })}
             />
@@ -329,19 +322,21 @@ function Checkout() {
             <button
               type="submit"
               disabled={submitting}
-              className="mt-4 w-full border hairline py-5 text-xs uppercase tracking-[0.4em] transition-colors hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-2 min-h-12 w-full border hairline py-4 text-[10px] uppercase tracking-[0.2em] transition-colors hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-50 sm:py-5 sm:text-xs sm:tracking-[0.35em] md:mt-4 md:tracking-[0.4em]"
             >
-              {submitting ? "Sending…" : `${t("checkout.place")} — ${formatTND(orderTotal)}`}
+              {submitting
+                ? t("checkout.orderSending")
+                : `${t("checkout.place")} — ${formatTND(orderTotal)}`}
             </button>
-            <p className="text-center text-[10px] uppercase tracking-[0.4em] ember-text">
+            <p className="text-center text-[9px] uppercase tracking-[0.25em] ember-text sm:text-[10px] sm:tracking-[0.4em]">
               {t("checkout.soon")}
             </p>
           </form>
         </div>
 
-        <aside className="md:sticky md:top-28 md:self-start">
+        <aside className="min-w-0 md:sticky md:top-28 md:self-start">
           <div className="border hairline">
-            <div className="border-b hairline px-6 py-5">
+            <div className="border-b hairline px-4 py-4 sm:px-6 sm:py-5">
               <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
                 {t("checkout.bag")}
               </p>
@@ -352,45 +347,60 @@ function Checkout() {
                 const supportEnabled = catalog?.support.enabled ?? it.supportEnabled;
                 const supportName = catalog?.support.name ?? it.supportName;
                 const supportPrice = catalog?.support.price ?? it.supportPrice;
-                const isOutOfStock = catalog && catalog.quantity === 0;
 
                 return (
-                  <li key={it.slug} className="space-y-4 px-6 py-5">
-                    <div className="flex gap-4">
+                  <li key={it.slug} className="space-y-4 px-4 py-4 sm:px-6 sm:py-5">
+                    <div className="flex min-w-0 gap-3 sm:gap-4">
                       <div className="h-20 w-16 shrink-0 overflow-hidden bg-card">
                         <img src={it.image} alt={it.name} className="h-full w-full object-cover" />
                       </div>
-                      <div className="flex flex-1 items-center justify-between gap-3">
-                        <div>
-                          <p className="font-display text-lg">{it.name}</p>
-                          <p className="mt-1 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">Qty {it.qty}</p>
-                          <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-                            With support: {it.withSupport ? it.supportQty : 0} · Without support: {it.qty - (it.withSupport ? it.supportQty : 0)}
-                          </p>
-                          {isOutOfStock && (
-                            <p className="mt-2 text-[9px] uppercase tracking-[0.3em] text-destructive">
-                              ⚠️ Out of stock — use Pre-Order
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-3">
+                        <div className="min-w-0">
+                          <p className="break-words font-display text-base sm:text-lg">{it.name}</p>
+                          {it.isPreOrder && (
+                            <p className="mt-1 text-[9px] uppercase tracking-[0.3em] ember-text">
+                              {t("checkout.preOrderItem")}
                             </p>
                           )}
+                          <p className="mt-1 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+                            {t("checkout.quantityShort")} {it.qty}
+                          </p>
+                          <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+                            {t("preorder.page.supportCount")
+                              .replace(
+                                "{withSupport}",
+                                String(it.withSupport ? it.supportQty : 0),
+                              )
+                              .replace(
+                                "{withoutSupport}",
+                                String(it.qty - (it.withSupport ? it.supportQty : 0)),
+                              )}
+                          </p>
                         </div>
-                        <p className="text-xs">{formatTND(lineUnitPrice(it))}</p>
+                        <p className="shrink-0 text-right text-xs">{formatTND(lineUnitPrice(it))}</p>
                       </div>
                     </div>
 
                     {supportEnabled && (
                       <fieldset className="space-y-2 border-t hairline pt-4">
-                        <legend className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">{t("support.question")}</legend>
-                        <label className="flex cursor-pointer items-center gap-2 text-xs">
+                        <legend className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground sm:text-[10px] sm:tracking-[0.3em]">{t("support.question")}</legend>
+                        <label className="flex cursor-pointer items-start gap-2 text-xs leading-5">
                           <input
                             type="checkbox"
                             checked={it.withSupport}
                             onChange={(event) => setWithSupport(it.slug, event.target.checked)}
-                            className="accent-foreground"
+                            className="mt-1 size-4 shrink-0 accent-foreground"
                           />
-                          <span>{t("support.with")}{supportName ? ` — ${supportName}` : ""}{parsePrice(supportPrice) > 0 ? ` (+${formatTND(supportPrice)} / unit)` : ""}</span>
+                          <span className="min-w-0 break-words">
+                            {t("support.with")}
+                            {supportName ? ` — ${supportName}` : ""}
+                            {parsePrice(supportPrice) > 0
+                              ? ` (+${formatTND(supportPrice)} ${t("checkout.perUnit")})`
+                              : ""}
+                          </span>
                         </label>
                         {it.withSupport && (
-                          <label className="flex items-center justify-between gap-3 text-xs">
+                          <label className="flex min-h-11 items-center justify-between gap-3 text-xs">
                             <span>{t("support.quantity")}</span>
                             <input
                               type="number"
@@ -398,7 +408,7 @@ function Checkout() {
                               max={it.qty}
                               value={it.supportQty}
                               onChange={(event) => setSupportQty(it.slug, Number(event.target.value))}
-                              className="w-20 border hairline bg-transparent px-2 py-1 text-center"
+                              className="min-h-10 w-20 border hairline bg-transparent px-2 py-1 text-center text-base"
                             />
                           </label>
                         )}
@@ -408,18 +418,28 @@ function Checkout() {
                 );
               })}
             </ul>
-            <div className="space-y-4 border-t hairline px-6 py-5">
+            <div className="space-y-4 border-t hairline px-4 py-4 sm:px-6 sm:py-5">
               <div>
                 <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
-                  Promo code
+                  {t("checkout.promoCode")}
                 </p>
                 {appliedPromo ? (
                   <div className="mt-3 space-y-2">
-                    <div className="flex items-center justify-between gap-3 border hairline px-3 py-2">
-                      <div>
-                        <p className="font-mono text-sm">{appliedPromo.code}</p>
+                    <div className="flex min-w-0 items-center justify-between gap-3 border hairline px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="break-all font-mono text-sm">{appliedPromo.code}</p>
                         <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
-                          {appliedPromo.discountPercent}% off items
+                          {appliedPromo.discountType === "percentage"
+                            ? `${appliedPromo.discountValue}% ${
+                                appliedPromo.eligibleProductSlugs
+                                  ? t("checkout.discountEligible")
+                                  : t("checkout.discountAll")
+                              }`
+                            : `${formatTND(appliedPromo.discountValue)} ${
+                                appliedPromo.eligibleProductSlugs
+                                  ? t("checkout.discountEligible")
+                                  : t("checkout.discountAll")
+                              }`}
                         </p>
                       </div>
                       <button
@@ -427,7 +447,7 @@ function Checkout() {
                         onClick={removePromoCode}
                         className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground transition-colors hover:text-foreground"
                       >
-                        Remove
+                        {t("checkout.remove")}
                       </button>
                     </div>
                     {promoMessage?.type === "success" && (
@@ -435,21 +455,21 @@ function Checkout() {
                     )}
                   </div>
                 ) : (
-                  <div className="mt-3 flex gap-2">
+                  <div className="mt-3 flex min-w-0 gap-2">
                     <input
                       type="text"
                       value={promoInput}
                       onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                      placeholder="Enter code"
-                      className="flex-1 border-b hairline bg-transparent py-2 text-sm uppercase outline-none transition-colors focus:border-foreground"
+                      placeholder={t("checkout.promoPlaceholder")}
+                      className="min-w-0 flex-1 border-b hairline bg-transparent py-2 text-base uppercase outline-none transition-colors focus:border-foreground"
                     />
                     <button
                       type="button"
                       onClick={applyPromoCode}
                       disabled={promoLoading}
-                      className="border hairline px-4 py-2 text-[10px] uppercase tracking-[0.3em] transition-colors hover:bg-foreground hover:text-background disabled:opacity-50"
+                      className="min-h-11 shrink-0 border hairline px-3 py-2 text-[9px] uppercase tracking-[0.15em] transition-colors hover:bg-foreground hover:text-background disabled:opacity-50 sm:px-4 sm:text-[10px] sm:tracking-[0.3em]"
                     >
-                      {promoLoading ? "Checking…" : "Apply"}
+                      {promoLoading ? t("checkout.checking") : t("checkout.apply")}
                     </button>
                   </div>
                 )}
@@ -458,25 +478,31 @@ function Checkout() {
                 )}
               </div>
             </div>
-            <div className="space-y-3 border-t hairline px-6 py-5 text-xs">
+            <div className="space-y-3 border-t hairline px-4 py-4 text-xs sm:px-6 sm:py-5">
               <Row label={t("checkout.subtotal")} value={formatTND(itemsSubtotal)} />
-              {appliedPromo && discountAmount > 0 && (
+              {discountAmount > 0 && (
                 <>
                   <Row
-                    label={`Discount (${appliedPromo.discountPercent}%)`}
+                    label={`${t("checkout.discount")} (${
+                      appliedPromo
+                        ? appliedPromo.discountType === "percentage"
+                          ? `${appliedPromo.discountValue}%`
+                          : formatTND(appliedPromo.discountValue)
+                        : `${publicDiscount?.discountValue ?? 0}%`
+                    })`}
                     value={`-${formatTND(discountAmount)}`}
                   />
-                  <Row label="Discounted subtotal" value={formatTND(discountedSubtotal)} />
+                  <Row label={t("checkout.discountedSubtotal")} value={formatTND(discountedSubtotal)} />
                 </>
               )}
               <Row label={t("checkout.delivery")} value={formatTND(deliveryFee)} />
-              <div className="mt-4 flex items-baseline justify-between border-t hairline pt-4">
-                <p className="text-[10px] uppercase tracking-[0.4em]">{t("checkout.total")}</p>
-                <p className="font-display text-3xl">{formatTND(orderTotal)}</p>
+              <div className="mt-4 flex items-baseline justify-between gap-3 border-t hairline pt-4">
+                <p className="text-[9px] uppercase tracking-[0.2em] sm:text-[10px] sm:tracking-[0.4em]">{t("checkout.total")}</p>
+                <p className="shrink-0 font-display text-2xl sm:text-3xl">{formatTND(orderTotal)}</p>
               </div>
             </div>
           </div>
-          <p className="mt-6 text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
+          <p className="mt-4 text-[9px] uppercase tracking-[0.25em] text-muted-foreground sm:mt-6 sm:text-[10px] sm:tracking-[0.4em]">
             {t("checkout.shippedFrom")}
           </p>
         </aside>
@@ -492,6 +518,7 @@ function Field({
   type = "text",
   required,
   placeholder,
+  autoComplete,
 }: {
   label: string;
   value: string;
@@ -499,6 +526,7 @@ function Field({
   type?: string;
   required?: boolean;
   placeholder?: string;
+  autoComplete?: string;
 }) {
   return (
     <label className="block">
@@ -509,10 +537,11 @@ function Field({
       <input
         type={type}
         required={required}
+        autoComplete={autoComplete}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-3 w-full border-b hairline bg-transparent py-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/50 focus:border-foreground"
+        className="mt-3 min-h-11 w-full border-b hairline bg-transparent py-3 text-base text-foreground outline-none transition-colors placeholder:text-muted-foreground/50 focus:border-foreground"
       />
     </label>
   );
@@ -520,9 +549,9 @@ function Field({
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between text-muted-foreground">
-      <span className="text-[10px] uppercase tracking-[0.4em]">{label}</span>
-      <span>{value}</span>
+    <div className="flex items-center justify-between gap-4 text-muted-foreground">
+      <span className="min-w-0 text-[9px] uppercase tracking-[0.2em] sm:text-[10px] sm:tracking-[0.4em]">{label}</span>
+      <span className="shrink-0">{value}</span>
     </div>
   );
 }

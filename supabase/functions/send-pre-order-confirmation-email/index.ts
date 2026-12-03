@@ -51,7 +51,7 @@ function shell(inner: string): string {
             <div style="font-size:10px;letter-spacing:0.5em;text-transform:uppercase;color:${EMBER};font-family:Helvetica,Arial,sans-serif;">HOUSE OF FLAGS</div>
           </td></tr>
           ${inner}
-          <tr><td style="padding:24px 32px;border-top:1px solid ${HAIRLINE};font-size:10px;letter-spacing:0.4em;text-transform:uppercase;color:${MUTED};font-family:Helvetica,Arial,sans-serif;">Shipped from Tunis · No restocks</td></tr>
+          <tr><td style="padding:24px 32px;border-top:1px solid ${HAIRLINE};font-size:10px;letter-spacing:0.4em;text-transform:uppercase;color:${MUTED};font-family:Helvetica,Arial,sans-serif;">We appreciate your trust.</td></tr>
         </table>
       </td></tr>
     </table>
@@ -134,12 +134,19 @@ async function getGoogleAccessToken(): Promise<string> {
   return data.access_token;
 }
 
+function encodeSubjectHeader(subject: string): string {
+  const bytes = new TextEncoder().encode(subject);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `=?UTF-8?B?${btoa(binary)}?=`;
+}
+
 function encodeRawEmail(to: string, subject: string, plain: string, html: string): string {
   const boundary = `alt_${crypto.randomUUID().replace(/-/g, "")}`;
   const message = [
     `From: House of Flags <${FROM_EMAIL}>`,
     `To: ${to}`,
-    `Subject: ${subject}`,
+    `Subject: ${encodeSubjectHeader(subject)}`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",

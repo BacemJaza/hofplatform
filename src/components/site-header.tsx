@@ -138,6 +138,8 @@ export function SiteHeader() {
         className={`md:hidden overflow-hidden border-t hairline bg-background/95 backdrop-blur-md transition-[max-height,opacity] duration-300 ${
           menuOpen ? "max-h-96 opacity-100" : "max-h-0 opacity-0 border-transparent"
         }`}
+        aria-hidden={!menuOpen}
+        inert={!menuOpen}
       >
         <nav className="flex flex-col px-6 py-6 text-sm uppercase tracking-[0.3em]">
           <Link

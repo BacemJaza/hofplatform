@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../auth";
-import { supabase, type PreOrderRow } from "../supabase";
+import { supabase, type OrderRow, type PreOrderRow } from "../supabase";
 
 export const preOrdersRouter = Router();
 preOrdersRouter.use(requireAuth);
@@ -87,24 +87,57 @@ preOrdersRouter.post("/:id/activate", async (req, res) => {
       status: "confirmed",
     };
 
-    const { data: newOrder, error: orderError } = await supabase
+    const { data: insertedOrder, error: orderError } = await supabase
       .from("orders")
       .insert(orderData)
       .select("*")
       .single();
 
+    let newOrder: OrderRow | null = insertedOrder;
+
     if (orderError) {
-      const message =
-        orderError.code === "23505" ? "An order with this reference already exists." : orderError.message;
-      res.status(orderError.code === "23505" ? 409 : 500).json({ error: message });
+      if (orderError.code !== "23505") {
+        res.status(500).json({ error: orderError.message });
+        return;
+      }
+
+      // Retrying activation must not insert the same order or decrement stock twice.
+      const { data: existingOrder, error: existingOrderError } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("order_ref", orderRef)
+        .maybeSingle();
+
+      if (existingOrderError) {
+        res.status(500).json({ error: existingOrderError.message });
+        return;
+      }
+
+      if (
+        !existingOrder ||
+        existingOrder.email !== preOrder.email ||
+        JSON.stringify(existingOrder.items) !== JSON.stringify(preOrder.items)
+      ) {
+        res.status(409).json({ error: "An order with this reference already exists." });
+        return;
+      }
+
+      newOrder = existingOrder;
+    }
+
+    const { error: deleteError } = await supabase.from("pre_orders").delete().eq("id", preOrderId);
+    if (deleteError) {
+      res
+        .status(500)
+        .json({
+          error: "Order was created, but the pre-order could not be removed. Retry activation.",
+        });
       return;
     }
 
-    // Delete the pre-order
-    await supabase.from("pre_orders").delete().eq("id", preOrderId);
-
     res.json({ ok: true, order: newOrder });
   } catch (err) {
+    console.error("Pre-order activation failed:", err);
     res.status(500).json({ error: "Failed to activate pre-order." });
   }
 });

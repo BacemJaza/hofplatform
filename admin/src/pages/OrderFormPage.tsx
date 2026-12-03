@@ -245,7 +245,9 @@ export function OrderFormPage() {
                   Promo code applied
                 </p>
                 <span className="rounded-full bg-accent/10 px-2 py-1 text-xs font-medium text-accent">
-                  {form.discount_percent ?? "0"}% off
+                  {form.discount_percent
+                    ? `${form.discount_percent}% off`
+                    : "Fixed amount"}
                 </span>
               </div>
               <p className="mt-2 font-mono text-sm font-medium">{form.promo_code}</p>
@@ -265,12 +267,17 @@ export function OrderFormPage() {
             <div className="space-y-3">
               {form.items.map((item, index) => (
                 <div key={index} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-5">
-                  <Input
-                    placeholder="Slug"
-                    value={item.slug}
-                    onChange={(e) => updateItem(index, { slug: e.target.value })}
-                    required
-                  />
+                  <div>
+                    <Input
+                      placeholder="Slug"
+                      value={item.slug}
+                      onChange={(e) => updateItem(index, { slug: e.target.value })}
+                      required
+                    />
+                    {item.is_pre_order && (
+                      <p className="mt-1 text-xs font-medium text-accent">Pre-order item</p>
+                    )}
+                  </div>
                   <Input
                     type="number"
                     min="0"

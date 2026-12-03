@@ -6,10 +6,14 @@ import { ProductsLoading } from "@/components/products-loading";
 import { useT } from "@/hooks/use-language";
 import { TopBar } from "@/components/top-bar";
 import { getProducts } from "@/lib/products.server";
+import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 
 export const Route = createFileRoute("/")({
   loader: async () => {
-    const products = await getProducts();
+    const [products, publicDiscount] = await Promise.all([
+      getProducts(),
+      getActivePublicDiscount(),
+    ]);
     const activeProducts = products.filter((product) => product.status === "active");
     const featured = activeProducts.length === 1 ? activeProducts[0] : null;
 
@@ -17,6 +21,7 @@ export const Route = createFileRoute("/")({
       products,
       featured,
       heroProduct: activeProducts[0] ?? products[0] ?? null,
+      publicDiscount,
     };
   },
   head: () => ({
@@ -68,7 +73,7 @@ type Slide = { src: string; alt: string; labelKey: "hero.slide1" | "hero.slide2"
 
 function Index() {
   const t = useT();
-  const { products, featured, heroProduct } = Route.useLoaderData();
+  const { products, featured, heroProduct, publicDiscount } = Route.useLoaderData();
   const gridProducts = featured
     ? products.filter((product) => product.slug !== featured.slug)
     : products;
@@ -185,7 +190,12 @@ function Index() {
           </p>
         ) : (
           <div className="space-y-20">
-            {featured && <ProductBuyCard product={featured} />}
+            {featured && (
+              <ProductBuyCard
+                product={featured}
+                publicDiscountPercent={publicDiscount?.discountValue ?? 0}
+              />
+            )}
 
             {gridProducts.length > 0 && (
               <div className="grid grid-cols-1 gap-x-6 gap-y-16 sm:grid-cols-2 lg:grid-cols-3">
@@ -195,6 +205,7 @@ function Index() {
                     product={product}
                     index={index}
                     comingSoon={product.status === "coming_soon"}
+                    publicDiscountPercent={publicDiscount?.discountValue ?? 0}
                   />
                 ))}
               </div>

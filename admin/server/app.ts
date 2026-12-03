@@ -11,7 +11,9 @@ import { settingsRouter } from "./routes/settings";
 import { salesRouter } from "./routes/sales";
 import { expensesRouter } from "./routes/expenses";
 import { discountsRouter } from "./routes/discounts";
+import { collaboratorsRouter } from "./routes/collaborators";
 import { imageProxyRouter } from "./routes/image-proxy";
+import { env } from "./env";
 import { supabase } from "./supabase";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -19,6 +21,7 @@ const root = path.resolve(__dirname, "..");
 
 export function createApp(options: { serveStatic?: boolean } = {}) {
   const app = express();
+  app.set("trust proxy", env.isProduction ? 1 : false);
   app.use(express.json());
   app.use(cookieParser());
 
@@ -29,17 +32,10 @@ export function createApp(options: { serveStatic?: boolean } = {}) {
       .limit(1);
 
     if (error) {
+      console.error("Admin health database check failed:", error.code);
       res.status(503).json({
         ok: false,
         db: "error",
-        error: error.message,
-        code: error.code,
-        hint:
-          error.message.includes("image_urls") || error.message.includes("support_enabled")
-            ? "Apply migration supabase/migrations/20260723190000_product_gallery_delivery_support.sql in the Supabase SQL editor."
-            : error.message.toLowerCase().includes("row-level security")
-              ? "SUPABASE_SERVICE_ROLE_KEY looks like an anon/publishable key. Set the secret/service_role key in admin env."
-              : undefined,
       });
       return;
     }
@@ -63,6 +59,7 @@ export function createApp(options: { serveStatic?: boolean } = {}) {
   app.use("/api/sales", salesRouter);
   app.use("/api/expenses", expensesRouter);
   app.use("/api/discounts", discountsRouter);
+  app.use("/api/collaborators", collaboratorsRouter);
   app.use("/api/image-proxy", imageProxyRouter);
 
   if (options.serveStatic !== false) {

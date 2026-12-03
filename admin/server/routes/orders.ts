@@ -18,6 +18,7 @@ const orderItemSchema = z.object({
   without_support_qty: z.coerce.number().int().min(0).optional(),
   support_name: z.string().trim().max(120).nullable().optional(),
   support_unit_price_tnd: z.coerce.number().nonnegative().optional(),
+  is_pre_order: z.boolean().optional(),
 }).refine((item) => (item.support_qty ?? (item.with_support ? item.qty : 0)) <= item.qty, {
   message: "Support quantity cannot exceed total quantity.",
   path: ["support_qty"],
