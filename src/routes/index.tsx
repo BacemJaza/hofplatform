@@ -5,15 +5,17 @@ import { ProductCard } from "@/components/product-card";
 import { ProductsLoading } from "@/components/products-loading";
 import { useT } from "@/hooks/use-language";
 import { TopBar } from "@/components/top-bar";
+import { prioritizeProductsByStock } from "@/lib/products";
 import { getProducts } from "@/lib/products.server";
 import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 
 export const Route = createFileRoute("/")({
   loader: async () => {
-    const [products, publicDiscount] = await Promise.all([
+    const [loadedProducts, publicDiscount] = await Promise.all([
       getProducts(),
       getActivePublicDiscount(),
     ]);
+    const products = prioritizeProductsByStock(loadedProducts);
     const activeProducts = products.filter((product) => product.status === "active");
     const featured = activeProducts.length === 1 ? activeProducts[0] : null;
 

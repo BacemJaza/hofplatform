@@ -28,6 +28,25 @@ export type Product = {
   support: ProductSupport;
 };
 
+const LOW_STOCK_THRESHOLD = 3;
+
+function stockPriority(product: Product): number {
+  if (product.status !== "active" || !product.is_active) return 4;
+  if (product.quantity <= 0) return 2;
+  return product.quantity <= LOW_STOCK_THRESHOLD ? 0 : 1;
+}
+
+export function prioritizeProductsByStock(products: Product[]): Product[] {
+  const shuffled = [...products];
+
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+
+  return shuffled.sort((a, b) => stockPriority(a) - stockPriority(b));
+}
+
 export function formatCategoryLabel(label: string): string {
   return label
     .trim()

@@ -15,16 +15,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useT } from "@/hooks/use-language";
-import { formatCategoryLabel, type Product } from "@/lib/products";
+import { formatCategoryLabel, prioritizeProductsByStock, type Product } from "@/lib/products";
 import { getProducts } from "@/lib/products.server";
 import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 
 export const Route = createFileRoute("/drops")({
   loader: async () => {
-    const [products, publicDiscount] = await Promise.all([
+    const [loadedProducts, publicDiscount] = await Promise.all([
       getProducts(),
       getActivePublicDiscount(),
     ]);
+    const products = prioritizeProductsByStock(loadedProducts);
     return { products, publicDiscount };
   },
   pendingComponent: ProductsLoading,
