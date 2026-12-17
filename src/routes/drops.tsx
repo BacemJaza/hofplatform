@@ -1,19 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { ProductCard } from "@/components/product-card";
 import { ProductsLoading } from "@/components/products-loading";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuCheckboxItem,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useT } from "@/hooks/use-language";
 import { formatCategoryLabel, prioritizeProductsByStock, type Product } from "@/lib/products";
 import { getProducts } from "@/lib/products.server";
@@ -56,8 +45,6 @@ type DropGroup = {
   designs: Product[];
 };
 
-type AvailabilityFilter = "all" | "in_stock" | "pre_order" | "coming_soon";
-
 function groupProductsIntoDrops(products: Product[]): DropGroup[] {
   const byLabel = new Map<string, Product[]>();
 
@@ -96,22 +83,6 @@ function normalizeSearchText(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-function productMatchesAvailability(
-  product: Product,
-  availability: AvailabilityFilter,
-): boolean {
-  switch (availability) {
-    case "in_stock":
-      return product.status === "active" && product.is_active && product.quantity > 0;
-    case "pre_order":
-      return product.status === "active" && product.is_active && product.quantity <= 0;
-    case "coming_soon":
-      return product.status === "coming_soon";
-    default:
-      return true;
-  }
-}
-
 function productMatchesCategories(product: Product, categories: string[]): boolean {
   return (
     categories.length === 0 ||
@@ -123,192 +94,148 @@ function Drops() {
   const { products, publicDiscount } = Route.useLoaderData();
   const t = useT();
   const [query, setQuery] = useState("");
-  const [availability, setAvailability] = useState<AvailabilityFilter>("all");
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const categories = Array.from(
-    new Set(
-      products
-        .map((product) => formatCategoryLabel(product.label))
-        .filter(Boolean),
-    ),
+    new Set(products.map((product) => formatCategoryLabel(product.label)).filter(Boolean)),
   ).sort((a, b) => a.localeCompare(b));
 
-  const filteredProducts = products
-    .filter(
-      (product) =>
-        productMatchesQuery(product, query) &&
-        productMatchesAvailability(product, availability) &&
+  const filteredProducts = products.filter(
+    (product) =>
+      productMatchesQuery(product, query) &&
         productMatchesCategories(product, selectedCategories),
-    );
+  );
   const drops = groupProductsIntoDrops(filteredProducts);
-  const activeFilterCount =
-    Number(availability !== "all") + selectedCategories.length;
+  const activeFilterCount = selectedCategories.length;
   const hasSearchOrFilters = Boolean(query.trim()) || activeFilterCount > 0;
   const resultsLabel =
-    filteredProducts.length === 1
-      ? t("drops.resultsSingular")
-      : t("drops.resultsPlural");
+    filteredProducts.length === 1 ? t("drops.resultsSingular") : t("drops.resultsPlural");
+  const categoryCounts = categories.map((category) => ({
+    name: category,
+    count: products.filter((product) => formatCategoryLabel(product.label) === category).length,
+  }));
 
   return (
-    <div className="pt-32">
-      <section className="mx-auto max-w-[1200px] px-6 py-16 md:px-10">
+    <div className="pt-24 md:pt-32">
+      <section className="mx-auto max-w-[1200px] px-4 pt-8 pb-0 sm:px-6 sm:pt-12 md:px-10 md:py-16">
         <p className="text-[10px] uppercase tracking-[0.5em] text-muted-foreground">
           {t("drops.archive")}
         </p>
-        <h1 className="mt-8 font-display text-[clamp(2.5rem,10vw,6rem)] leading-[0.95] md:text-8xl">
+        <h1 className="mt-5 font-display text-[clamp(2.5rem,10vw,6rem)] leading-[0.95] sm:mt-8 md:text-8xl">
           {t("drops.title")}
         </h1>
-        <p className="mt-8 max-w-md text-sm leading-relaxed text-muted-foreground">
+        <p className="mt-5 max-w-md text-sm leading-relaxed text-muted-foreground sm:mt-8">
           {t("drops.intro")}
         </p>
 
-        <div className="mt-12 border-y hairline py-4">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative min-w-0 flex-1">
-              <label htmlFor="drops-search" className="sr-only">
-                {t("drops.searchLabel")}
-              </label>
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <input
-                id="drops-search"
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("drops.searchPlaceholder")}
-                className="h-12 w-full appearance-none border hairline bg-card/40 pl-11 pr-11 text-sm tracking-wide text-foreground placeholder:text-muted-foreground/70 transition-colors focus:border-ember/60 focus:outline-none focus:ring-1 focus:ring-ember/30 sm:h-14"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  aria-label={t("drops.clearSearch")}
-                  className="absolute right-3 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <X aria-hidden="true" className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="inline-flex h-12 shrink-0 items-center justify-center gap-3 border hairline bg-background px-4 text-xs font-medium uppercase tracking-[0.16em] transition-colors hover:border-foreground/40 hover:bg-foreground/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40 sm:h-14"
-                >
-                  <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
-                  <span>{t("drops.filters")}</span>
-                  {activeFilterCount > 0 && (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center bg-foreground px-1 text-[10px] text-background">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                collisionPadding={{ top: 88, bottom: 16, left: 16, right: 16 }}
-                sideOffset={8}
-                className="max-h-[calc(100dvh-6rem)] w-64 overflow-y-auto overscroll-contain border-foreground/10 bg-popover p-2 shadow-xl"
+        <div className="mt-8 border-y hairline py-3 sm:mt-12 sm:py-4">
+          <div className="relative min-w-0">
+            <label htmlFor="drops-search" className="sr-only">
+              {t("drops.searchLabel")}
+            </label>
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              id="drops-search"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("drops.searchPlaceholder")}
+              enterKeyHint="search"
+              className="h-12 w-full appearance-none border hairline bg-card/40 pl-11 pr-11 text-sm tracking-wide text-foreground placeholder:text-muted-foreground/70 transition-colors focus:border-ember/60 focus:outline-none focus:ring-1 focus:ring-ember/30 sm:h-14"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label={t("drops.clearSearch")}
+                className="absolute right-3 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
               >
-                <DropdownMenuLabel className="px-3 py-2 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
-                  {t("drops.availability")}
-                </DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={availability}
-                  onValueChange={(value) => {
-                    if (
-                      value === "all" ||
-                      value === "in_stock" ||
-                      value === "pre_order" ||
-                      value === "coming_soon"
-                    ) {
-                      setAvailability(value);
-                    }
-                  }}
-                >
-                  <DropdownMenuRadioItem value="all" className="py-2.5 text-sm">
-                    {t("drops.allDesigns")}
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="in_stock" className="py-2.5 text-sm">
-                    {t("drops.inStock")}
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="pre_order" className="py-2.5 text-sm">
-                    {t("drops.preOrder")}
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="coming_soon" className="py-2.5 text-sm">
-                    {t("drops.coming")}
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-
-                <DropdownMenuSeparator className="my-2" />
-                <DropdownMenuLabel className="px-3 py-2 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
-                  {t("drops.categories")}
-                </DropdownMenuLabel>
-                <div className="max-h-56 overflow-y-auto">
-                  {categories.map((category) => (
-                    <DropdownMenuCheckboxItem
-                      key={category}
-                      checked={selectedCategories.includes(category)}
-                      onCheckedChange={(checked) => {
-                        setSelectedCategories((current) => {
-                          if (checked === true) {
-                            return current.includes(category)
-                              ? current
-                              : [...current, category];
-                          }
-                          return current.filter((value) => value !== category);
-                        });
-                      }}
-                      className="py-2.5 text-sm"
-                    >
-                      {category}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </div>
-
-                {activeFilterCount > 0 && (
-                  <>
-                    <DropdownMenuSeparator className="my-2" />
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setAvailability("all");
-                        setSelectedCategories([]);
-                      }}
-                      className="cursor-pointer justify-center py-2 text-xs uppercase tracking-[0.16em] text-muted-foreground focus:text-foreground"
-                    >
-                      {t("drops.clearFilters")}
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
           </div>
 
           <p
             aria-live="polite"
-            className="mt-3 text-[10px] uppercase tracking-[0.2em] text-muted-foreground"
+            className="mt-2 text-[10px] uppercase tracking-[0.2em] text-muted-foreground sm:mt-3"
           >
             {resultsLabel.replace("{count}", String(filteredProducts.length))}
           </p>
         </div>
       </section>
 
-      <section className="mx-auto max-w-[1200px] px-6 pb-24 md:px-10">
-        <div className="border-t hairline">
+      <section className="mx-auto max-w-[1600px] px-4 pb-16 sm:px-6 sm:pb-24 md:px-10">
+        <div className="grid gap-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-12">
+          <aside className="h-fit border-y hairline py-4 sm:py-5 lg:sticky lg:top-24 lg:border-y-0 lg:border-r lg:py-1 lg:pr-6">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-base uppercase tracking-[0.08em]">
+                {t("drops.categories")}
+                {activeFilterCount > 0 && (
+                  <span className="ml-2 inline-flex size-5 items-center justify-center bg-foreground text-[9px] text-background">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </h2>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategories([])}
+                  className="min-h-9 px-2 text-[9px] uppercase tracking-[0.16em] text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember"
+                >
+                  {t("drops.clearFilters")}
+                </button>
+              )}
+            </div>
+            <div className="mt-4 border-t hairline pt-3 lg:mt-5">
+              {categoryCounts.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-1">
+                  {categoryCounts.map(({ name, count }) => {
+                    const selected = selectedCategories.includes(name);
+                    return (
+                      <label
+                        key={name}
+                        className={`flex min-h-11 min-w-0 cursor-pointer items-center justify-between gap-3 border px-3 py-2 text-xs transition-colors focus-within:ring-2 focus-within:ring-ember ${
+                          selected
+                            ? "border-foreground bg-foreground text-background"
+                            : "hairline text-muted-foreground hover:border-foreground/30 hover:bg-foreground/[0.04] hover:text-foreground"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={(event) => {
+                              setSelectedCategories((current) =>
+                                event.target.checked
+                                  ? [...current, name]
+                                  : current.filter((value) => value !== name),
+                              );
+                            }}
+                            className="sr-only"
+                          />
+                          <span className="min-w-0 break-words">{name}</span>
+                        </span>
+                        <span className="shrink-0 text-[10px] tabular-nums opacity-65">{count}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="py-2 text-xs text-muted-foreground">{t("drops.empty")}</p>
+              )}
+            </div>
+          </aside>
+
+          <div className="min-w-0 md:border-t hairline">
           {drops.length === 0 ? (
             <p className="py-14 text-sm text-muted-foreground">
               {hasSearchOrFilters ? t("drops.noResults") : t("drops.empty")}
             </p>
           ) : (
             drops.map((d) => (
-              <div
-                key={d.code + d.name}
-                className="border-b hairline py-10"
-              >
+              <div key={d.code + d.name} className="border-b hairline py-10">
                 <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-2 sm:flex sm:items-center sm:justify-between">
                   <div className="row-span-2 w-fit font-display text-xl text-muted-foreground sm:text-2xl md:text-3xl">
                     /{d.code}
@@ -329,15 +256,14 @@ function Drops() {
                             : "text-muted-foreground"
                       }`}
                     >
-                      ● {d.status === "Live"
+                      ●{" "}
+                      {d.status === "Live"
                         ? t("drops.live")
                         : d.status === "Coming"
                           ? t("drops.coming")
                           : t("drops.archiveStatus")}
                     </p>
-                    {d.date ? (
-                      <p className="mt-2 text-muted-foreground">{d.date}</p>
-                    ) : null}
+                    {d.date ? <p className="mt-2 text-muted-foreground">{d.date}</p> : null}
                   </div>
                 </div>
 
@@ -357,6 +283,7 @@ function Drops() {
               </div>
             ))
           )}
+          </div>
         </div>
       </section>
     </div>
