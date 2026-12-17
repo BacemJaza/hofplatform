@@ -29,16 +29,6 @@ export function SiteHeader() {
     setMenuOpen(false);
   }, [pathname]);
 
-  // Lock body scroll when menu open
-  useEffect(() => {
-    if (menuOpen) {
-      const prev = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = prev;
-      };
-    }
-  }, [menuOpen]);
 
   const langs: Lang[] = ["en", "fr"];
 
