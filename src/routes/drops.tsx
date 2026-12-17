@@ -210,8 +210,9 @@ function Drops() {
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="end"
+                collisionPadding={{ top: 88, bottom: 16, left: 16, right: 16 }}
                 sideOffset={8}
-                className="w-72 border-foreground/10 bg-popover p-2 shadow-xl"
+                className="max-h-[calc(100dvh-6rem)] w-64 overflow-y-auto overscroll-contain border-foreground/10 bg-popover p-2 shadow-xl"
               >
                 <DropdownMenuLabel className="px-3 py-2 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
                   {t("drops.availability")}
