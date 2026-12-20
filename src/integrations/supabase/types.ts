@@ -138,16 +138,19 @@ export type Database = {
         Row: {
           delivery_fee_tnd: number
           id: number
+          maintenance_mode: boolean
           updated_at: string
         }
         Insert: {
           delivery_fee_tnd?: number
           id?: number
+          maintenance_mode?: boolean
           updated_at?: string
         }
         Update: {
           delivery_fee_tnd?: number
           id?: number
+          maintenance_mode?: boolean
           updated_at?: string
         }
         Relationships: []

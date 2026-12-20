@@ -158,7 +158,7 @@ export const api = {
 
   settings: {
     get: () => request<{ settings: import("./types").SiteSettings }>("/api/settings"),
-    update: (data: { delivery_fee_tnd: number }) =>
+    update: (data: { delivery_fee_tnd: number; maintenance_mode: boolean }) =>
       request<{ settings: import("./types").SiteSettings }>("/api/settings", {
         method: "PUT",
         body: JSON.stringify(data),

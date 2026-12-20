@@ -61,6 +61,7 @@ export type OrderRow = {
 export type SiteSettingsRow = {
   id: number;
   delivery_fee_tnd: number;
+  maintenance_mode: boolean;
   company_name?: string;
   company_address?: string | null;
   company_email?: string | null;

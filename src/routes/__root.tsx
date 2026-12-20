@@ -2,12 +2,15 @@ import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/r
 
 import appCss from "../styles.css?url";
 import { SiteHeader } from "@/components/site-header";
+import { BrandLogo } from "@/components/brand-logo";
 import { SiteFooter } from "@/components/site-footer";
 import { CartDrawer } from "@/components/cart-drawer";
+import { ContactDock } from "@/components/contact-dock";
 import { PublicCampaignBanner } from "@/components/public-campaign-banner";
 import { Toaster } from "@/components/ui/sonner";
 import { useT } from "@/hooks/use-language";
 import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
+import { getMaintenanceMode } from "@/lib/settings.server";
 
 function NotFoundComponent() {
   const t = useT();
@@ -35,6 +38,7 @@ function NotFoundComponent() {
 export const Route = createRootRoute({
   loader: async () => ({
     publicDiscount: await getActivePublicDiscount(),
+    maintenanceMode: await getMaintenanceMode(),
   }),
   head: () => ({
     meta: [
@@ -105,7 +109,8 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
-  const { publicDiscount } = Route.useLoaderData();
+  const { publicDiscount, maintenanceMode } = Route.useLoaderData();
+  if (maintenanceMode) return <MaintenanceNotice />;
   const topBarStyle = {
     "--topbar-height": publicDiscount ? "36px" : "0px",
   } as React.CSSProperties;
@@ -125,6 +130,7 @@ function RootComponent() {
         <Outlet />
       </main>
       <SiteFooter />
+      <ContactDock />
       <CartDrawer publicDiscountPercent={publicDiscount?.discountValue ?? 0} />
       <Toaster position="bottom-right" />
       <Toaster
@@ -133,5 +139,24 @@ function RootComponent() {
         offset={{ top: "calc(var(--topbar-height, 0px) + 72px)" }}
       />
     </div>
+  );
+}
+
+function MaintenanceNotice() {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background px-6 py-16 text-foreground">
+      <section className="w-full max-w-xl text-center">
+        <BrandLogo className="mx-auto h-16 w-auto sm:h-20" />
+        <div className="mx-auto my-8 h-px w-16 bg-foreground/30" />
+        <h1 className="font-display text-4xl leading-tight sm:text-6xl">We’re building something here.</h1>
+        <p className="mx-auto mt-6 max-w-lg text-base leading-7 text-muted-foreground">
+          Our website hasn’t broken. We’re working on improvements and will be back soon. In the meantime, you can contact us or place an order through our social pages.
+        </p>
+        <a href="https://www.instagram.com/houseofflagstn" target="_blank" rel="noreferrer" className="mt-8 inline-flex min-h-14 w-full max-w-sm items-center justify-center rounded-md border-2 border-accent bg-accent px-8 py-4 text-sm font-bold uppercase tracking-[0.16em] text-accent-foreground shadow-lg transition-all hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+          Contact or order on Instagram <span aria-hidden="true" className="ml-2 text-lg">↗</span>
+        </a>
+        <p className="mt-4 text-xs text-muted-foreground">You can also find us on <a className="underline underline-offset-4" href="https://www.tiktok.com/@houseofflagstn" target="_blank" rel="noreferrer">TikTok</a>.</p>
+      </section>
+    </main>
   );
 }

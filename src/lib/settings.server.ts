@@ -27,6 +27,28 @@ export async function fetchDeliveryFeeTND(): Promise<number> {
   }
 }
 
+export async function fetchMaintenanceMode(): Promise<boolean> {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from("site_settings")
+      .select("maintenance_mode")
+      .eq("id", 1)
+      .maybeSingle();
+    if (error) {
+      console.error("Failed to load maintenance mode from site_settings", error);
+      return false;
+    }
+    return data?.maintenance_mode === true;
+  } catch (error) {
+    console.error("Failed to load maintenance mode from site_settings", error);
+    return false;
+  }
+}
+
 export const getDeliveryFee = createServerFn({ method: "GET" }).handler(async () =>
   fetchDeliveryFeeTND(),
+);
+
+export const getMaintenanceMode = createServerFn({ method: "GET" }).handler(async () =>
+  fetchMaintenanceMode(),
 );

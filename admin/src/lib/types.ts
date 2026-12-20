@@ -85,6 +85,7 @@ export type PreOrder = {
 export type SiteSettings = {
   id: number;
   delivery_fee_tnd: number;
+  maintenance_mode: boolean;
   updated_at: string;
 };
 

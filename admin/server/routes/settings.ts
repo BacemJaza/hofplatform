@@ -8,6 +8,7 @@ settingsRouter.use(requireAuth);
 
 const settingsSchema = z.object({
   delivery_fee_tnd: z.coerce.number().min(0).max(99999),
+  maintenance_mode: z.boolean(),
 });
 
 settingsRouter.get("/", async (_req, res) => {
@@ -25,7 +26,7 @@ settingsRouter.get("/", async (_req, res) => {
   if (!data) {
     const { data: created, error: insertError } = await supabase
       .from("site_settings")
-      .insert({ id: 1, delivery_fee_tnd: 8 })
+      .insert({ id: 1, delivery_fee_tnd: 8, maintenance_mode: false })
       .select("*")
       .single();
 
@@ -49,7 +50,7 @@ settingsRouter.put("/", async (req, res) => {
 
   const { data, error } = await supabase
     .from("site_settings")
-    .upsert({ id: 1, delivery_fee_tnd: parsed.data.delivery_fee_tnd })
+    .upsert({ id: 1, delivery_fee_tnd: parsed.data.delivery_fee_tnd, maintenance_mode: parsed.data.maintenance_mode })
     .select("*")
     .single();
 
