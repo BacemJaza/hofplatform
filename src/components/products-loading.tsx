@@ -1,29 +1,31 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { useT } from "@/hooks/use-language";
 
 export function ProductsLoading() {
   const t = useT();
   return (
     <div
-      className="mx-auto max-w-[1600px] px-6 py-32 md:px-10"
+      role="status"
       aria-busy="true"
       aria-label={t("common.loadingProducts")}
+      className="hero-backdrop fixed inset-0 z-[70] flex min-h-svh items-center justify-center overflow-hidden px-6"
     >
-      <div className="mb-20 flex flex-col items-start justify-between gap-6 md:flex-row md:items-end">
-        <div className="space-y-6">
-          <div className="h-3 w-28 animate-pulse rounded bg-muted" />
-          <div className="h-16 w-64 animate-pulse rounded bg-muted md:h-24 md:w-80" />
-        </div>
-        <div className="h-12 w-full max-w-sm animate-pulse rounded bg-muted" />
-      </div>
+      <div className="w-full max-w-3xl text-center">
+        <BrandLogo className="mx-auto h-20 w-auto sm:h-24" />
+        <p className="mt-5 font-display text-xl tracking-[0.14em] sm:text-2xl">HOUSE OF FLAGS</p>
+        <p className="mt-4 inline-flex items-center gap-3 text-[10px] font-medium uppercase tracking-[0.3em] text-muted-foreground">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-ember" />
+          {t("hero.tag")}
+        </p>
 
-      <div className="grid grid-cols-1 gap-x-6 gap-y-16 sm:grid-cols-2 lg:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <div key={i} className="animate-pulse">
-            <div className="aspect-[4/5] bg-muted" />
-            <div className="mt-4 h-6 w-32 bg-muted" />
-            <div className="mt-2 h-3 w-48 bg-muted" />
+        <div className="mx-auto mt-10 w-full max-w-52">
+          <div className="h-px overflow-hidden bg-foreground/15">
+            <div className="loading-sweep h-full bg-ember" />
           </div>
-        ))}
+          <p className="mt-4 text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
+            {t("common.loadingProducts")}
+          </p>
+        </div>
       </div>
     </div>
   );

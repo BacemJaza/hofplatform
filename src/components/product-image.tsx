@@ -9,6 +9,8 @@ type ProductImageProps = {
   sizes?: string;
   width?: number;
   height?: number;
+  onLoad?: () => void;
+  onError?: () => void;
 };
 
 type ImageState = "loading" | "loaded" | "error";
@@ -22,9 +24,18 @@ export function ProductImage({
   sizes = "(min-width: 1024px) 33vw, 100vw",
   width = 1024,
   height = 1280,
+  onLoad,
+  onError,
 }: ProductImageProps) {
   const imageRef = useRef<HTMLImageElement>(null);
+  const onLoadRef = useRef(onLoad);
+  const onErrorRef = useRef(onError);
   const [state, setState] = useState<ImageState>(src ? "loading" : "error");
+
+  useEffect(() => {
+    onLoadRef.current = onLoad;
+    onErrorRef.current = onError;
+  }, [onError, onLoad]);
 
   useEffect(() => {
     setState(src ? "loading" : "error");
@@ -32,7 +43,13 @@ export function ProductImage({
     const image = imageRef.current;
     if (!image || !src || !image.complete) return;
 
-    setState(image.naturalWidth > 0 ? "loaded" : "error");
+    if (image.naturalWidth > 0) {
+      setState("loaded");
+      onLoadRef.current?.();
+    } else {
+      setState("error");
+      onErrorRef.current?.();
+    }
   }, [src]);
 
   if (!src || state === "error") {
@@ -48,12 +65,19 @@ export function ProductImage({
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-muted" aria-busy={state === "loading"}>
+    <div
+      className="relative h-full w-full overflow-hidden bg-muted"
+      aria-busy={state === "loading"}
+    >
       {state === "loading" && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 animate-pulse bg-linear-to-br from-muted via-card to-muted"
-        />
+          className="absolute inset-0 flex items-center justify-center bg-linear-to-br from-muted via-card to-muted"
+        >
+          <div className="h-px w-14 overflow-hidden bg-foreground/15">
+            <div className="loading-sweep h-full bg-ember" />
+          </div>
+        </div>
       )}
       <img
         ref={imageRef}
@@ -65,8 +89,14 @@ export function ProductImage({
         decoding="async"
         fetchPriority={fetchPriority}
         sizes={sizes}
-        onLoad={() => setState("loaded")}
-        onError={() => setState("error")}
+        onLoad={() => {
+          setState("loaded");
+          onLoadRef.current?.();
+        }}
+        onError={() => {
+          setState("error");
+          onErrorRef.current?.();
+        }}
         className={`${className} ${state === "loaded" ? "opacity-100" : "opacity-0"}`}
       />
     </div>

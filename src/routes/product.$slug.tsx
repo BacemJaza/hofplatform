@@ -6,12 +6,7 @@ import { formatTND, parsePrice } from "@/lib/price";
 import { useT } from "@/hooks/use-language";
 import { ProductsLoading } from "@/components/products-loading";
 import { getActiveProducts, getProductBySlug } from "@/lib/products.server";
-import {
-  canPreOrder,
-  discountedPrice,
-  formatCategoryLabel,
-  productImages,
-} from "@/lib/products";
+import { canPreOrder, discountedPrice, formatCategoryLabel, productImages } from "@/lib/products";
 import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 import { ProductImage } from "@/components/product-image";
 import { ProductSaleBadge } from "@/components/product-sale-badge";
@@ -64,7 +59,10 @@ function ProductError({ error }: { error: unknown }) {
           {error.message}
         </pre>
       )}
-      <Link to="/drops" className="mt-2 text-xs uppercase tracking-[0.3em] underline-offset-8 hover:underline">
+      <Link
+        to="/drops"
+        className="mt-2 text-xs uppercase tracking-[0.3em] underline-offset-8 hover:underline"
+      >
         {t("common.backToCollection")}
       </Link>
     </div>
@@ -76,7 +74,10 @@ function ProductNotFound() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 px-6 text-center">
       <p className="font-display text-6xl">{t("common.unavailable")}</p>
-      <Link to="/drops" className="text-xs uppercase tracking-[0.3em] underline-offset-8 hover:underline">
+      <Link
+        to="/drops"
+        className="text-xs uppercase tracking-[0.3em] underline-offset-8 hover:underline"
+      >
         {t("common.backToCollection")}
       </Link>
     </div>
@@ -109,6 +110,19 @@ function ProductPage() {
   const unitTotal =
     unitSubtotal - calculateDiscountAmount(unitSubtotal, "percentage", publicDiscountPercent);
   const priceTND = formatTND(unitTotal);
+  const mobilePrice = (
+    <div className="shrink-0 text-right md:hidden">
+      {hasSale && (
+        <p className="text-[10px] text-muted-foreground line-through">{formatTND(product.price)}</p>
+      )}
+      <p className="font-display text-2xl leading-none">
+        {formatTND(hasSale ? saleUnitPrice : product.price)}
+      </p>
+      <p className="mt-1 max-w-36 text-[8px] uppercase leading-tight tracking-[0.08em] text-muted-foreground">
+        {t("cart.shippingNote")}
+      </p>
+    </div>
+  );
 
   const onAdd = () => {
     add(product, { withSupport, supportQty: withSupport ? 1 : 0 });
@@ -119,10 +133,19 @@ function ProductPage() {
   };
 
   return (
-    <article className="pt-24">
-      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-12 px-6 py-12 md:grid-cols-2 md:gap-16 md:px-10 md:py-20">
+    <article className="pt-20 md:pt-24">
+      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-5 px-4 py-4 sm:gap-12 sm:px-6 sm:py-8 md:grid-cols-2 md:gap-16 md:px-10 md:py-20">
         {/* Gallery */}
-        <div className="space-y-4">
+        <div className="space-y-3 sm:space-y-4">
+          <div className="md:hidden">
+            <p className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
+              {formatCategoryLabel(product.label)}
+            </p>
+            <h1 className="mt-2 max-w-3xl text-balance font-display text-4xl leading-[0.95]">
+              {product.name}
+            </h1>
+          </div>
+
           <div
             className="relative aspect-[4/5] overflow-hidden bg-card cursor-zoom-in"
             onClick={() => setZoom((z) => !z)}
@@ -143,95 +166,103 @@ function ProductPage() {
           </div>
 
           {images.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {images.map((src, i) => (
-                <button
-                  key={`${src}-${i}`}
-                  type="button"
-                  onClick={() => {
-                    setActiveIndex(i);
-                    setZoom(false);
-                  }}
-                  className={`relative h-16 w-14 shrink-0 overflow-hidden border transition-opacity sm:h-20 sm:w-16 ${
-                    i === activeIndex
-                      ? "border-foreground opacity-100"
-                      : "hairline opacity-60 hover:opacity-100"
-                  }`}
-                  aria-label={t("product.viewImage").replace("{number}", String(i + 1))}
-                  aria-current={i === activeIndex}
-                >
-                  <ProductImage
-                    src={src}
-                    alt=""
-                    width={64}
-                    height={80}
-                    className="h-full w-full object-cover"
-                    loading="lazy"
-                    sizes="64px"
-                  />
-                </button>
-              ))}
+            <div className="flex items-center justify-between gap-3 md:block">
+              <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
+                {images.map((src, i) => (
+                  <button
+                    key={`${src}-${i}`}
+                    type="button"
+                    onClick={() => {
+                      setActiveIndex(i);
+                      setZoom(false);
+                    }}
+                    className={`relative h-16 w-14 shrink-0 overflow-hidden border transition-opacity sm:h-20 sm:w-16 ${
+                      i === activeIndex
+                        ? "border-foreground opacity-100"
+                        : "hairline opacity-60 hover:opacity-100"
+                    }`}
+                    aria-label={t("product.viewImage").replace("{number}", String(i + 1))}
+                    aria-current={i === activeIndex}
+                  >
+                    <ProductImage
+                      src={src}
+                      alt=""
+                      width={64}
+                      height={80}
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                      sizes="64px"
+                    />
+                  </button>
+                ))}
+              </div>
+              {mobilePrice}
             </div>
           )}
-
-          <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
-            {t("product.spec")}
-          </p>
+          {images.length <= 1 && mobilePrice}
         </div>
 
         {/* Info */}
         <div className="md:sticky md:top-28 md:self-start">
-          <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
+          <p className="hidden text-[10px] uppercase tracking-[0.4em] text-muted-foreground md:block">
             HOUSE OF FLAGS / Collection 001 /{" "}
             <span className="normal-case">{formatCategoryLabel(product.label)}</span>
           </p>
-          <h1 className="mt-6 font-display text-7xl md:text-8xl">{product.name}</h1>
+          <h1 className="mt-6 hidden max-w-3xl text-balance font-display text-[clamp(2.5rem,6vw,6rem)] leading-[0.92] md:block">
+            {product.name}
+          </h1>
 
-          <div className="mt-8 flex items-baseline gap-4">
-            {hasSale ? (
-              <>
-                <span className="text-sm text-muted-foreground line-through">{formatTND(product.price)}</span>
-                <span className="font-display text-3xl text-foreground">{formatTND(saleUnitPrice)}</span>
-              </>
-            ) : (
-              <span className="font-display text-3xl">{formatTND(product.price)}</span>
-            )}
+          <div className="mt-8 hidden flex-wrap items-baseline gap-4 md:flex">
+            <div className="flex items-baseline gap-3">
+              {hasSale ? (
+                <>
+                  <span className="text-sm text-muted-foreground line-through">
+                    {formatTND(product.price)}
+                  </span>
+                  <span className="font-display text-3xl text-foreground">
+                    {formatTND(saleUnitPrice)}
+                  </span>
+                </>
+              ) : (
+                <span className="font-display text-3xl">{formatTND(product.price)}</span>
+              )}
+            </div>
             <span className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
               {t("cart.shippingNote")}
             </span>
           </div>
           {hasSale && (
-            <div className="mt-3">
+            <div className="mt-3 hidden md:block">
               <ProductSaleBadge discountPercent={saleDiscountPercent} />
             </div>
           )}
 
-          <div className="mt-10 flex flex-wrap gap-2">
+          <div className="mt-6 flex flex-wrap gap-2 sm:mt-10">
             {product.tags.map((tag: string) => (
               <span
                 key={tag}
-                className="border hairline px-3 py-1.5 text-[10px] uppercase tracking-[0.3em] text-muted-foreground"
+                className="border hairline px-2.5 py-1.5 text-[9px] uppercase tracking-[0.15em] text-muted-foreground sm:px-3 sm:text-[10px] sm:tracking-[0.3em]"
               >
                 {tag}
               </span>
             ))}
           </div>
 
-          <p className="mt-10 max-w-md text-sm leading-relaxed text-muted-foreground">
+          <p className="mt-6 max-w-md text-sm leading-7 text-muted-foreground sm:mt-10">
             {product.story}
           </p>
 
           {product.support.enabled && (
-            <fieldset className="mt-10 max-w-md space-y-3">
+            <fieldset className="mt-7 max-w-md space-y-3 sm:mt-10">
               <legend className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
                 {t("support.question")}
               </legend>
-              <label className="flex cursor-pointer items-center gap-3 text-sm">
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
                 <input
                   type="checkbox"
                   checked={withSupport}
                   onChange={(event) => setWithSupport(event.target.checked)}
-                  className="accent-foreground"
+                  className="h-4 w-4 shrink-0 accent-foreground"
                 />
                 <span>
                   {t("support.with")} — {product.support.name}
@@ -246,13 +277,15 @@ function ProductPage() {
           <button
             type="button"
             onClick={onAdd}
-            className="mt-12 w-full border hairline py-5 px-4 text-[10px] uppercase tracking-[0.2em] transition-colors hover:bg-foreground hover:text-background sm:text-xs sm:tracking-[0.3em] md:w-auto md:px-16"
+            className="mt-8 flex min-h-14 w-full items-center justify-center bg-[var(--cta-bg)] px-4 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-background shadow-md shadow-foreground/10 transition-[transform,filter,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:brightness-105 hover:shadow-lg active:translate-y-0 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:mt-12 sm:py-5 sm:text-sm md:w-auto md:px-16"
           >
             {canPreOrder(product) ? t("product.addPreOrder") : t("cart.add")} — {priceTND}
           </button>
 
-          <div className="mt-12 border-t hairline pt-8 text-xs leading-relaxed text-muted-foreground">
-            <p className="uppercase tracking-[0.3em] text-foreground">{t("product.details")}</p>
+          <div className="mt-8 border-t hairline pt-6 text-xs leading-relaxed text-muted-foreground sm:mt-12 sm:pt-8">
+            <p className="uppercase tracking-[0.2em] text-foreground sm:tracking-[0.3em]">
+              {t("product.details")}
+            </p>
             <ul className="mt-4 space-y-2">
               <li>— {t("product.featureFabric")}</li>
               <li>— {t("product.featureHardware")}</li>
@@ -264,16 +297,19 @@ function ProductPage() {
 
       {/* Related — only when there are other active pieces */}
       {others.length > 0 && (
-        <section className="mx-auto max-w-[1600px] px-6 py-24 md:px-10">
+        <section className="mx-auto max-w-[1600px] px-4 py-16 sm:px-6 sm:py-24 md:px-10">
           <div className="mb-12 flex items-end justify-between">
             <p className="text-[10px] uppercase tracking-[0.5em] text-muted-foreground">
               {t("product.more")}
             </p>
-            <Link to="/drops" className="text-[10px] uppercase tracking-[0.3em] hover:text-foreground">
+            <Link
+              to="/drops"
+              className="text-[10px] uppercase tracking-[0.3em] hover:text-foreground"
+            >
               {t("product.viewAll")}
             </Link>
           </div>
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {others.map((p) => (
               <Link
                 key={p.slug}

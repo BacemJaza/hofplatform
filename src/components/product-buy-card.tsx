@@ -92,8 +92,8 @@ export function ProductBuyCard({
           <ProductImage
             src={displaySrc}
             alt={t("product.imageAlt").replace("{name}", product.name)}
-            loading="eager"
-            fetchPriority="high"
+            loading="lazy"
+            fetchPriority="auto"
             sizes="(min-width: 640px) 520px, 100vw"
             className="h-full w-full object-cover transition-[transform,opacity] duration-700 ease-out group-hover:scale-105"
           />
@@ -112,17 +112,19 @@ export function ProductBuyCard({
         </div>
       </Link>
 
-      <div className="mt-5 flex items-start justify-between gap-4 sm:mt-6">
-        <div>
-          <h3 className="font-display text-xl sm:text-2xl">{product.name}</h3>
+      <div className="mt-5 flex min-w-0 items-start justify-between gap-4 sm:mt-6">
+        <div className="min-w-0">
+          <h3 className="wrap-break-word font-display text-xl sm:text-2xl">{product.name}</h3>
           <p className="mt-1 text-xs uppercase tracking-[0.2em] text-muted-foreground">
             <span className="normal-case">{formatCategoryLabel(product.label)}</span>
           </p>
         </div>
-        <p className="flex flex-wrap items-baseline justify-end gap-2 font-display text-lg sm:text-xl">
+        <p className="flex shrink-0 flex-wrap items-baseline justify-end gap-2 font-display text-lg sm:text-xl">
           {hasSale ? (
             <>
-              <span className="text-xs text-muted-foreground line-through">{formatTND(product.price)}</span>
+              <span className="text-xs text-muted-foreground line-through">
+                {formatTND(product.price)}
+              </span>
               <span className="text-foreground">{formatTND(saleUnitPrice)}</span>
             </>
           ) : (
@@ -146,9 +148,7 @@ export function ProductBuyCard({
           >
             −
           </button>
-          <span className="min-w-10 px-2 text-center font-display text-lg">
-            {qty}
-          </span>
+          <span className="min-w-10 px-2 text-center font-display text-lg">{qty}</span>
           <button
             type="button"
             onClick={inc}
@@ -163,7 +163,7 @@ export function ProductBuyCard({
         <button
           type="button"
           onClick={onBuy}
-          className="flex-1 border hairline px-4 py-4 text-[10px] uppercase tracking-[0.2em] transition-colors hover:bg-foreground hover:text-background sm:px-8 sm:text-sm sm:tracking-[0.3em]"
+          className="flex min-h-14 flex-1 items-center justify-center bg-[var(--cta-bg)] px-4 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-background shadow-md shadow-foreground/10 transition-[transform,filter,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:brightness-105 hover:shadow-lg active:translate-y-0 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-8 sm:text-sm"
         >
           {canPreOrder(product) ? t("buy.preOrder") : t("buy.cta")} — {formatTND(lineTotal)}
         </button>

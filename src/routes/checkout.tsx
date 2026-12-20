@@ -245,7 +245,7 @@ function Checkout() {
           </p>
           <Link
             to="/drops"
-            className="mt-10 border hairline px-8 py-4 text-xs uppercase tracking-[0.4em] transition-colors hover:bg-foreground hover:text-background"
+            className="mt-10 inline-flex min-h-14 items-center justify-center bg-[var(--cta-bg)] px-8 py-4 text-xs font-semibold uppercase tracking-[0.18em] text-background shadow-md shadow-foreground/10 transition-[transform,filter,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:brightness-105 hover:shadow-lg active:translate-y-0 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             {t("hero.cta")}
           </Link>
@@ -256,7 +256,7 @@ function Checkout() {
 
   return (
     <article className="pt-24 md:pt-28">
-      <div className="mx-auto grid max-w-[1400px] grid-cols-1 gap-8 px-4 py-8 sm:px-6 md:grid-cols-[1.2fr_1fr] md:gap-16 md:px-10 md:py-24">
+      <div className="mx-auto grid max-w-[1400px] grid-cols-1 gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:gap-16 lg:px-10 lg:py-24">
         <div className="min-w-0">
           <p className="text-[10px] uppercase tracking-[0.5em] text-muted-foreground">
             {t("checkout.tag")}
@@ -322,19 +322,16 @@ function Checkout() {
             <button
               type="submit"
               disabled={submitting}
-              className="mt-2 min-h-12 w-full border hairline py-4 text-[10px] uppercase tracking-[0.2em] transition-colors hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-50 sm:py-5 sm:text-xs sm:tracking-[0.35em] md:mt-4 md:tracking-[0.4em]"
+              className="mt-2 flex min-h-14 w-full items-center justify-center bg-[var(--cta-bg)] px-4 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-background shadow-md shadow-foreground/10 transition-[transform,filter,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:brightness-105 hover:shadow-lg active:translate-y-0 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 sm:py-5 sm:text-sm md:mt-4"
             >
               {submitting
                 ? t("checkout.orderSending")
                 : `${t("checkout.place")} — ${formatTND(orderTotal)}`}
             </button>
-            <p className="text-center text-[9px] uppercase tracking-[0.25em] ember-text sm:text-[10px] sm:tracking-[0.4em]">
-              {t("checkout.soon")}
-            </p>
           </form>
         </div>
 
-        <aside className="min-w-0 md:sticky md:top-28 md:self-start">
+        <aside className="min-w-0 lg:sticky lg:top-28 lg:self-start">
           <div className="border hairline">
             <div className="border-b hairline px-4 py-4 sm:px-6 sm:py-5">
               <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">

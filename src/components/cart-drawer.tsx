@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useCart } from "@/stores/cart-store";
 import { useEffect } from "react";
+import { X } from "lucide-react";
 import { formatTND } from "@/lib/price";
 import { discountedPrice } from "@/lib/products";
 import { calculateDiscountAmount } from "@/lib/discounts";
@@ -48,16 +49,23 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
         aria-hidden={!open}
         inert={!open}
       >
-        <div className="flex items-center justify-between border-b hairline px-6 py-5">
-          <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
-            {t("bag.label")} — {itemCount} {itemCount === 1 ? t("bag.piece") : t("bag.pieces")}
-          </p>
+        <div className="flex items-center justify-between border-b hairline px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <p className="text-xs font-medium uppercase tracking-[0.2em] text-foreground">
+              {t("bag.label")}
+            </p>
+            <span className="inline-flex h-6 min-w-6 items-center justify-center border hairline px-1.5 text-[10px] text-muted-foreground">
+              {itemCount}
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="text-xs uppercase tracking-[0.3em] text-muted-foreground transition-colors hover:text-foreground"
+            aria-label={t("bag.close")}
+            title={t("bag.close")}
+            className="inline-flex size-10 items-center justify-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember"
           >
-            {t("bag.close")}
+            <X aria-hidden="true" className="size-4" />
           </button>
         </div>
 
@@ -75,27 +83,27 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
           </div>
         ) : (
           <>
-            <div className="flex-1 overflow-y-auto px-6 py-6">
-              <ul className="space-y-6">
+            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
+              <ul className="space-y-5 sm:space-y-6">
                 {items.map((it) => (
-                  <li key={it.slug} className="flex gap-4">
+                  <li key={it.slug} className="flex min-w-0 gap-3 sm:gap-4">
                     <Link
                       to="/product/$slug"
                       params={{ slug: it.slug }}
                       onClick={() => setOpen(false)}
-                      className="block h-28 w-24 shrink-0 overflow-hidden bg-card"
+                      className="block h-24 w-20 shrink-0 overflow-hidden bg-card sm:h-28 sm:w-24"
                     >
                       <img src={it.image} alt={it.name} className="h-full w-full object-cover" />
                     </Link>
-                    <div className="flex flex-1 flex-col justify-between">
+                    <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
                       <div>
-                        <p className="font-display text-lg">{it.name}</p>
+                        <p className="wrap-break-word font-display text-base sm:text-lg">{it.name}</p>
                         {it.isPreOrder && (
                           <p className="mt-1 text-[9px] uppercase tracking-[0.3em] ember-text">
                             {t("checkout.preOrderItem")}
                           </p>
                         )}
-                        <p className="mt-1 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
                           {(it.discount_percent > 0 || publicDiscountPercent > 0) && (
                             <span className="mr-2 line-through">{formatTND(it.price)}</span>
                           )}
@@ -105,9 +113,6 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
                               publicDiscountPercent,
                             ),
                           )}
-                          {it.withSupport && it.supportEnabled && it.supportQty > 0
-                            ? ` + ${it.supportName || t("support.label")}: ${formatTND(it.supportPrice)} × ${it.supportQty}`
-                            : ""}
                         </p>
                       </div>
                       <div className="flex items-center justify-between">
@@ -139,22 +144,29 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
                         </button>
                       </div>
                       {it.supportEnabled && (
-                        <div className="mt-3 space-y-2 text-xs">
-                          <label className="flex items-center gap-2">
+                        <div className="space-y-2 border-t hairline pt-2.5 text-xs">
+                          <label className="flex min-h-8 items-center gap-2">
                             <input
                               type="checkbox"
                               checked={it.withSupport}
                               onChange={(event) => setWithSupport(it.slug, event.target.checked)}
                               className="accent-foreground"
                             />
-                            <span>{t("support.with")}</span>
+                            <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                              <span className="min-w-0 truncate">
+                                {it.supportName || t("support.label")}
+                              </span>
+                              <span className="shrink-0 text-[10px] text-muted-foreground">
+                                +{formatTND(it.supportPrice)}
+                              </span>
+                            </span>
                           </label>
                           {it.withSupport && (
-                            <label className="flex items-center justify-between gap-3 text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-                              <span>{t("support.quantity")}</span>
+                            <label className="flex min-h-9 items-center justify-between gap-3 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                              <span>{t("support.qtyShort")}</span>
                               <input
                                 type="number"
-                                min="0"
+                                min="1"
                                 max={it.qty}
                                 value={it.supportQty}
                                 onChange={(event) =>
@@ -172,7 +184,7 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
               </ul>
             </div>
 
-            <div className="border-t hairline px-6 py-6">
+            <div className="border-t hairline px-4 py-4 sm:px-6 sm:py-6">
               <div className="flex items-baseline justify-between">
                 <p className="text-[10px] uppercase tracking-[0.4em] text-muted-foreground">
                   {t("checkout.subtotal")}
@@ -187,19 +199,16 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
                   <p>-{formatTND(campaignDiscount)}</p>
                 </div>
               )}
-              <p className="mt-2 text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+              <p className="mt-2 text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
                 {t("checkout.deliveryAtCheckout")}
               </p>
               <Link
                 to="/checkout"
                 onClick={() => setOpen(false)}
-                className="mt-6 block w-full border hairline py-4 text-center text-xs uppercase tracking-[0.4em] transition-colors hover:bg-foreground hover:text-background"
+                className="mt-5 block min-h-14 w-full bg-[var(--cta-bg)] px-3 py-4 text-center text-xs font-semibold uppercase tracking-[0.16em] text-background shadow-md shadow-foreground/10 transition-[transform,filter,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:brightness-105 hover:shadow-lg active:translate-y-0 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:mt-6 sm:text-sm"
               >
                 {t("bag.checkout")}
               </Link>
-              <p className="mt-4 text-center text-[10px] uppercase tracking-[0.4em] ember-text">
-                {t("bag.noRestocks")}
-              </p>
             </div>
           </>
         )}

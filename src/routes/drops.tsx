@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Search, X } from "lucide-react";
 import { ProductCard } from "@/components/product-card";
@@ -9,6 +9,9 @@ import { getProducts } from "@/lib/products.server";
 import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 
 export const Route = createFileRoute("/drops")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    q: typeof search.q === "string" ? search.q : undefined,
+  }),
   loader: async () => {
     const [loadedProducts, publicDiscount] = await Promise.all([
       getProducts(),
@@ -80,21 +83,31 @@ function productMatchesQuery(product: Product, query: string): boolean {
 }
 
 function normalizeSearchText(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 }
 
 function productMatchesCategories(product: Product, categories: string[]): boolean {
-  return (
-    categories.length === 0 ||
-    categories.includes(formatCategoryLabel(product.label))
-  );
+  return categories.length === 0 || categories.includes(formatCategoryLabel(product.label));
 }
 
 function Drops() {
   const { products, publicDiscount } = Route.useLoaderData();
+  const { q } = Route.useSearch();
+  const navigate = useNavigate();
   const t = useT();
-  const [query, setQuery] = useState("");
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const query = q ?? "";
+  const setQuery = (value: string) => {
+    void navigate({
+      to: "/drops",
+      search: { q: value || undefined },
+      replace: true,
+      resetScroll: false,
+    });
+  };
   const categories = Array.from(
     new Set(products.map((product) => formatCategoryLabel(product.label)).filter(Boolean)),
   ).sort((a, b) => a.localeCompare(b));

@@ -58,6 +58,10 @@
   0%, 100% { transform: perspective(1200px) rotateX(0deg) skewY(0deg); }
   50% { transform: perspective(1200px) rotateX(0.6deg) skewY(-0.4deg); }
 }
+@keyframes loading-sweep-across {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(320%); }
+}
 @keyframes marquee {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
@@ -96,40 +100,42 @@
 
   /* Signature accents — terracotta (clay roof) + indigo (Sidi Bou Said) */
   --ember: oklch(0.58 0.18 38);           /* terracotta / brique tunisienne */
+  --cta-bg: oklch(0.22 0.01 35);          /* ink charcoal for primary actions */
   --indigo: oklch(0.45 0.13 240);         /* Sidi Bou Said indigo */
 }
 
 .dark {
-  /* HOUSE OF FLAGS — DARK: cinematic medina at night, ember lantern */
-  --background: oklch(0.13 0.008 35);     /* warm near-black, not blue */
-  --foreground: oklch(0.96 0.012 75);     /* linen */
+  /* Warm charcoal surfaces with enough separation for cards and controls. */
+  --background: oklch(0.24 0.012 55);
+  --foreground: oklch(0.95 0.012 75);
 
-  --card: oklch(0.17 0.01 35);
-  --card-foreground: oklch(0.96 0.012 75);
-  --popover: oklch(0.13 0.008 35);
-  --popover-foreground: oklch(0.96 0.012 75);
+  --card: oklch(0.29 0.014 55);
+  --card-foreground: oklch(0.95 0.012 75);
+  --popover: oklch(0.27 0.014 55);
+  --popover-foreground: oklch(0.95 0.012 75);
 
-  --primary: oklch(0.96 0.012 75);
-  --primary-foreground: oklch(0.13 0.008 35);
+  --primary: oklch(0.95 0.012 75);
+  --primary-foreground: oklch(0.24 0.012 55);
 
-  --secondary: oklch(0.21 0.012 35);
-  --secondary-foreground: oklch(0.96 0.012 75);
+  --secondary: oklch(0.32 0.016 55);
+  --secondary-foreground: oklch(0.95 0.012 75);
 
-  --muted: oklch(0.21 0.012 35);
-  --muted-foreground: oklch(0.66 0.015 65);
+  --muted: oklch(0.29 0.014 55);
+  --muted-foreground: oklch(0.74 0.015 70);
 
-  --accent: oklch(0.24 0.015 40);
-  --accent-foreground: oklch(0.96 0.012 75);
+  --accent: oklch(0.36 0.025 48);
+  --accent-foreground: oklch(0.95 0.012 75);
 
   --destructive: oklch(0.62 0.24 27);
   --destructive-foreground: oklch(0.98 0.005 60);
 
-  --border: oklch(0.96 0.012 75 / 0.1);
-  --input: oklch(0.96 0.012 75 / 0.15);
-  --ring: oklch(0.96 0.012 75 / 0.4);
+  --border: oklch(0.95 0.012 75 / 0.14);
+  --input: oklch(0.95 0.012 75 / 0.2);
+  --ring: oklch(0.95 0.012 75 / 0.45);
 
   /* Ember glows brighter at night */
   --ember: oklch(0.7 0.21 35);            /* lantern terracotta */
+  --cta-bg: oklch(0.78 0.015 75);          /* linen contrast on charcoal surfaces */
   --indigo: oklch(0.62 0.16 245);
 }
 
@@ -156,6 +162,7 @@
     color: var(--color-background);
   }
 }
+
 
 @layer utilities {
   .font-display {
@@ -193,6 +200,38 @@
 
   .hairline {
     border-color: var(--color-border);
+  }
+
+  .hero-backdrop {
+    background: var(--color-background);
+  }
+
+  @media (min-width: 1024px) {
+    .hero-backdrop {
+      background:
+        radial-gradient(
+          ellipse at 78% 48%,
+          color-mix(in oklab, var(--color-ember) 11%, transparent),
+          transparent 38rem
+        ),
+        linear-gradient(
+          115deg,
+          var(--color-background),
+          color-mix(in oklab, var(--color-background), var(--color-foreground) 2%)
+        );
+    }
+  }
+
+  .loading-sweep {
+    width: 35%;
+    animation: loading-sweep-across 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-sweep {
+    width: 100%;
+    animation: none;
   }
 }
 
