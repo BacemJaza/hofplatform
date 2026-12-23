@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import type { Product } from "@/lib/types";
-import { formatCategoryLabel, formatDate, formatTnd } from "@/lib/format";
+import { formatCategoryLabel, formatDate, formatTnd, toLocalDateTimeInput } from "@/lib/format";
 import {
   Badge,
   Button,
@@ -12,10 +12,12 @@ import {
   PageHeader,
   Spinner,
   Input,
+  Textarea,
 } from "@/components/ui";
 import { PrintPrepareModal } from "@/components/PrintPrepareModal";
 
 type Filter = "all" | "active" | "inactive" | "in-stock" | "out-of-stock" | "available-pre-order";
+type BulkAction = "price" | "schedule" | "story";
 
 export function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -26,6 +28,14 @@ export function ProductsPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [printProduct, setPrintProduct] = useState<Product | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
+  const [bulkPrice, setBulkPrice] = useState("");
+  const [bulkSchedule, setBulkSchedule] = useState("");
+  const [bulkStory, setBulkStory] = useState("");
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [confirmStoryReplace, setConfirmStoryReplace] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const load = async () => {
     setError("");
@@ -65,6 +75,63 @@ export function ProductsPage() {
     return result;
   }, [products, filter, search]);
 
+  const selectedProducts = products.filter((product) => selectedIds.includes(product.id));
+  const allFilteredSelected = filtered.length > 0 && filtered.every((product) => selectedIds.includes(product.id));
+
+  const toggleProductSelection = (id: string) => {
+    setSelectedIds((previous) =>
+      previous.includes(id) ? previous.filter((selectedId) => selectedId !== id) : [...previous, id],
+    );
+  };
+
+  const toggleFilteredSelection = () => {
+    setSelectedIds((previous) => {
+      const filteredIds = filtered.map((product) => product.id);
+      if (allFilteredSelected) return previous.filter((id) => !filteredIds.includes(id));
+      return [...new Set([...previous, ...filteredIds])];
+    });
+  };
+
+  const applyBulkAction = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!bulkAction || selectedIds.length === 0) return;
+    if (bulkAction === "story" && !confirmStoryReplace) {
+      setConfirmStoryReplace(true);
+      return;
+    }
+    setError("");
+    setNotice("");
+    setBulkSaving(true);
+
+    try {
+      const payload =
+        bulkAction === "price"
+          ? { action: "price" as const, ids: selectedIds, price_eur: Number(bulkPrice) }
+          : bulkAction === "schedule"
+            ? {
+                action: "schedule" as const,
+                ids: selectedIds,
+                scheduled_activation_at: new Date(bulkSchedule).toISOString(),
+              }
+            : { action: "story" as const, ids: selectedIds, story: bulkStory.trim() };
+
+      const { products: updated } = await api.products.bulkUpdate(payload);
+      const updatedById = new Map(updated.map((product) => [product.id, product]));
+      setProducts((previous) => previous.map((product) => updatedById.get(product.id) ?? product));
+      setNotice(`Updated ${updated.length} product${updated.length === 1 ? "" : "s"}.`);
+      setSelectedIds([]);
+      setBulkAction(null);
+      setConfirmStoryReplace(false);
+      setBulkPrice("");
+      setBulkSchedule("");
+      setBulkStory("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to update selected products.");
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
   const setStatus = async (product: Product, status: Product["status"]) => {
     try {
       const { product: updated } = await api.products.setStatus(product.id, status);
@@ -103,6 +170,7 @@ export function ProductsPage() {
       />
 
       {error && <ErrorBanner message={error} />}
+      {notice && <p className="mb-4 rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
 
       <div className="mb-4 space-y-3">
         <div className="flex flex-wrap gap-2">
@@ -136,6 +204,108 @@ export function ProductsPage() {
         />
       </div>
 
+      {filtered.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={allFilteredSelected}
+              onChange={toggleFilteredSelection}
+              aria-label="Select all filtered products"
+              className="h-4 w-4 accent-accent"
+            />
+            Select filtered ({filtered.length})
+          </label>
+          {selectedIds.length > 0 && (
+            <>
+              <span className="text-muted">{selectedIds.length} selected</span>
+              <Button variant="secondary" onClick={() => { setBulkAction("price"); setConfirmStoryReplace(false); }}>
+                Set price
+              </Button>
+              <Button variant="secondary" onClick={() => { setBulkAction("schedule"); setConfirmStoryReplace(false); }}>
+                Schedule release
+              </Button>
+              <Button variant="secondary" onClick={() => { setBulkAction("story"); setConfirmStoryReplace(false); }}>
+                Replace story
+              </Button>
+              <Button variant="ghost" onClick={() => { setSelectedIds([]); setBulkAction(null); }}>
+                Clear selection
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      {bulkAction && selectedIds.length > 0 && (
+        <form onSubmit={applyBulkAction} className="mb-5 rounded-lg border border-border bg-card p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold">
+                {bulkAction === "price" ? "Set base price" : bulkAction === "schedule" ? "Schedule release" : "Replace product stories"}
+              </h2>
+              <p className="mt-1 text-sm text-muted">
+                Preview applies to {selectedProducts.length} selected product{selectedProducts.length === 1 ? "" : "s"}.
+              </p>
+            </div>
+            <Button type="button" variant="ghost" onClick={() => { setBulkAction(null); setConfirmStoryReplace(false); }} disabled={bulkSaving}>
+              Close
+            </Button>
+          </div>
+
+          {bulkAction === "price" && (
+            <div className="max-w-sm space-y-3">
+              <Field label="New base price (TND)">
+                <Input type="number" min="0.01" step="0.01" value={bulkPrice} onChange={(event) => setBulkPrice(event.target.value)} required />
+              </Field>
+              <p className="text-xs text-muted">This sets the same base price on every selected product. Existing product discounts remain unchanged.</p>
+              {bulkPrice && Number(bulkPrice) > 0 && <p className="rounded-md bg-background px-3 py-2 text-sm">Preview: each selected product will have a base price of <strong>{formatTnd(Number(bulkPrice))}</strong>.</p>}
+            </div>
+          )}
+
+          {bulkAction === "schedule" && (
+            <div className="max-w-sm space-y-3">
+              <Field label="Publish date and time">
+                <Input type="datetime-local" min={toLocalDateTimeInput(new Date(Date.now() + 60_000).toISOString())} value={bulkSchedule} onChange={(event) => setBulkSchedule(event.target.value)} required />
+              </Field>
+              <p className="text-xs text-muted">Selected products will show as Coming Soon, then automatically become active at the scheduled time.</p>
+              {bulkSchedule && <p className="rounded-md bg-background px-3 py-2 text-sm">Preview: all selected products will go live at <strong>{new Date(bulkSchedule).toLocaleString()}</strong>.</p>}
+            </div>
+          )}
+
+          {bulkAction === "story" && (
+            <div className="space-y-3">
+              <Field label="Shared product story">
+                <Textarea value={bulkStory} onChange={(event) => setBulkStory(event.target.value)} maxLength={5000} rows={6} required placeholder="This will replace the current story on every selected product." />
+              </Field>
+              <p className="text-xs text-amber-700">This replaces each selected product’s existing story. Individual stories can still be edited from the product’s Edit page.</p>
+              {bulkStory.trim() && <div className="rounded-md bg-background p-3"><p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Story preview</p><p className="whitespace-pre-wrap text-sm">{bulkStory.trim()}</p></div>}
+              {confirmStoryReplace && <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">Confirm replacement on {selectedProducts.length} selected product{selectedProducts.length === 1 ? "" : "s"}?</p>}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <p className="text-xs text-muted">
+              Selected: {selectedProducts.slice(0, 3).map((product) => product.name).join(", ")}
+              {selectedProducts.length > 3 ? ` and ${selectedProducts.length - 3} more` : ""}
+            </p>
+            {confirmStoryReplace && (
+              <Button type="button" variant="secondary" onClick={() => setConfirmStoryReplace(false)} disabled={bulkSaving}>
+                Go back
+              </Button>
+            )}
+            <Button type="submit" disabled={bulkSaving || selectedProducts.length === 0}>
+              {bulkSaving
+                ? "Applying…"
+                : bulkAction === "story" && !confirmStoryReplace
+                  ? "Review story replacement"
+                  : bulkAction === "story"
+                    ? `Replace stories on ${selectedProducts.length} product${selectedProducts.length === 1 ? "" : "s"}`
+                    : `Apply to ${selectedProducts.length} product${selectedProducts.length === 1 ? "" : "s"}`}
+            </Button>
+          </div>
+        </form>
+      )}
+
       {filtered.length === 0 ? (
         <EmptyState message="No products found." />
       ) : (
@@ -143,6 +313,7 @@ export function ProductsPage() {
           <table className="w-full min-w-[1100px] text-left text-sm">
             <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted">
               <tr>
+                <th className="w-10 px-3 py-3" aria-label="Select products" />
                 <th className="px-4 py-3 font-medium">Product</th>
                 <th className="px-4 py-3 font-medium">Slug</th>
                 <th className="px-4 py-3 font-medium">Price</th>
@@ -155,6 +326,15 @@ export function ProductsPage() {
             <tbody className="divide-y divide-border">
               {filtered.map((product) => (
                 <tr key={product.id} className="hover:bg-background/40">
+                  <td className="px-3 py-3">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(product.id)}
+                      onChange={() => toggleProductSelection(product.id)}
+                      aria-label={`Select ${product.name}`}
+                      className="h-4 w-4 accent-accent"
+                    />
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-background">

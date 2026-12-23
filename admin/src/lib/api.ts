@@ -62,6 +62,14 @@ export const api = {
   },
 
   products: {
+    bulkUpdate: (data:
+      | { action: "price"; ids: string[]; price_eur: number }
+      | { action: "schedule"; ids: string[]; scheduled_activation_at: string }
+      | { action: "story"; ids: string[]; story: string }) =>
+      request<{ products: import("./types").Product[] }>("/api/products/bulk", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
     uploadImage: async (file: File) => {
       const form = new FormData();
       form.append("file", file);

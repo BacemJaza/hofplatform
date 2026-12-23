@@ -58,6 +58,28 @@ const slugSchema = z
 const imageUrlSchema = z.string().trim().min(1).max(500);
 const productStatusSchema = z.enum(["active", "inactive", "coming_soon"]);
 
+const productIdsSchema = z.array(z.string().uuid()).min(1).max(500);
+const bulkProductUpdateSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("price"),
+    ids: productIdsSchema,
+    price_eur: z.coerce.number().positive().max(99999),
+  }),
+  z.object({
+    action: z.literal("schedule"),
+    ids: productIdsSchema,
+    scheduled_activation_at: z.string().datetime({ offset: true }).refine(
+      (value) => new Date(value).getTime() > Date.now(),
+      "Choose a future date and time.",
+    ),
+  }),
+  z.object({
+    action: z.literal("story"),
+    ids: productIdsSchema,
+    story: z.string().trim().min(1).max(5000),
+  }),
+]);
+
 const productSchema = z
   .object({
     slug: slugSchema,
@@ -185,6 +207,42 @@ productsRouter.get("/", async (_req, res) => {
     res.status(500).json({ error: error.message });
     return;
   }
+  res.json({ products: data as ProductRow[] });
+});
+
+productsRouter.post("/bulk", async (req, res) => {
+  const parsed = bulkProductUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+    return;
+  }
+
+  const update =
+    parsed.data.action === "price"
+      ? { price_eur: parsed.data.price_eur }
+      : parsed.data.action === "schedule"
+        ? {
+            status: "coming_soon" as const,
+            is_active: true,
+            scheduled_activation_at: parsed.data.scheduled_activation_at,
+          }
+        : { story: parsed.data.story };
+
+  const { data, error } = await supabase
+    .from("products")
+    .update(update)
+    .in("id", parsed.data.ids)
+    .select("*");
+
+  if (error) {
+    res.status(500).json({ error: error.message });
+    return;
+  }
+  if (!data?.length) {
+    res.status(404).json({ error: "No selected products were found." });
+    return;
+  }
+
   res.json({ products: data as ProductRow[] });
 });
 
