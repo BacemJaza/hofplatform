@@ -23,10 +23,11 @@ function formatFieldErrors(error: unknown): string {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const isFormData = options?.body instanceof FormData;
   const res = await fetch(path, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(!isFormData ? { "Content-Type": "application/json" } : {}),
       ...options?.headers,
     },
     credentials: "include",
@@ -61,6 +62,14 @@ export const api = {
   },
 
   products: {
+    uploadImage: async (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<{ url: string }>("/api/products/image-upload", {
+        method: "POST",
+        body: form,
+      });
+    },
     list: () => request<{ products: import("./types").Product[] }>("/api/products"),
     get: (id: string) => request<{ product: import("./types").Product }>(`/api/products/${id}`),
     create: (data: {

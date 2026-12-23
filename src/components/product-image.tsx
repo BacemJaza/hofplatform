@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { productImageDeliveryUrl } from "@/lib/image-delivery";
 
 type ProductImageProps = {
   src: string;
@@ -81,7 +82,7 @@ export function ProductImage({
       )}
       <img
         ref={imageRef}
-        src={src}
+        src={productImageDeliveryUrl(src, width)}
         alt={alt}
         width={width}
         height={height}

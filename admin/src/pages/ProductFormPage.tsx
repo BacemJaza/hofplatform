@@ -70,6 +70,7 @@ export function ProductFormPage() {
   const [form, setForm] = useState<FormState>(empty);
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
+  const [uploadingImageIndex, setUploadingImageIndex] = useState<number | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -114,6 +115,20 @@ export function ProductFormPage() {
       image_urls[index] = value;
       return { ...prev, image_urls };
     });
+  };
+
+  const uploadImage = async (index: number, file?: File) => {
+    if (!file) return;
+    setError("");
+    setUploadingImageIndex(index);
+    try {
+      const { url } = await api.products.uploadImage(file);
+      setImageUrl(index, url);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to upload image.");
+    } finally {
+      setUploadingImageIndex(null);
+    }
   };
 
   const addImage = () => setForm((prev) => ({ ...prev, image_urls: [...prev.image_urls, ""] }));
@@ -294,7 +309,7 @@ export function ProductFormPage() {
               </Button>
             </div>
             <p className="mb-3 text-xs text-muted">
-              First image is the cover. Reorder with arrows. Paste image URLs only.
+              First image is the cover. Reorder with arrows, paste a URL, or upload an image.
             </p>
             <div className="space-y-3">
               {form.image_urls.map((url, index) => (
@@ -321,6 +336,19 @@ export function ProductFormPage() {
                       placeholder="/product-example.jpg or https://…"
                       required
                     />
+                    <Input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      disabled={uploadingImageIndex !== null}
+                      aria-label={`Upload ${index === 0 ? "cover" : `image ${index + 1}`}`}
+                      onChange={(e) => {
+                        void uploadImage(index, e.target.files?.[0]);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                    {uploadingImageIndex === index && (
+                      <p className="text-xs text-muted">Uploading image…</p>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       <span className="self-center text-[10px] uppercase tracking-wide text-muted">
                         {index === 0 ? "Cover" : `#${index + 1}`}

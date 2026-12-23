@@ -1,10 +1,52 @@
 import { Router } from "express";
+import multer from "multer";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireAuth } from "../auth";
 import { supabase, type ProductRow } from "../supabase";
 
 export const productsRouter = Router();
 productsRouter.use(requireAuth);
+
+const PRODUCT_IMAGE_BUCKET = "product-images";
+const productImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+});
+const productImageTypes = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/avif", "avif"],
+]);
+
+productsRouter.post("/image-upload", productImageUpload.single("file"), async (req, res) => {
+  const file = req.file;
+  if (!file) {
+    res.status(400).json({ error: "Choose an image file to upload." });
+    return;
+  }
+
+  const extension = productImageTypes.get(file.mimetype);
+  if (!extension) {
+    res.status(400).json({ error: "Use a JPEG, PNG, WebP, or AVIF image." });
+    return;
+  }
+
+  const path = `${new Date().toISOString().slice(0, 10)}/${randomUUID()}.${extension}`;
+  const { error } = await supabase.storage.from(PRODUCT_IMAGE_BUCKET).upload(path, file.buffer, {
+    contentType: file.mimetype,
+    cacheControl: "31536000",
+    upsert: false,
+  });
+  if (error) {
+    res.status(500).json({ error: `Image upload failed: ${error.message}` });
+    return;
+  }
+
+  const { data } = supabase.storage.from(PRODUCT_IMAGE_BUCKET).getPublicUrl(path);
+  res.status(201).json({ url: data.publicUrl });
+});
 
 const slugSchema = z
   .string()
