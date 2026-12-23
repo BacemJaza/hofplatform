@@ -79,17 +79,22 @@ export function ProductsPage() {
   const allFilteredSelected = filtered.length > 0 && filtered.every((product) => selectedIds.includes(product.id));
 
   const toggleProductSelection = (id: string) => {
-    setSelectedIds((previous) =>
-      previous.includes(id) ? previous.filter((selectedId) => selectedId !== id) : [...previous, id],
-    );
+    const next = selectedIds.includes(id)
+      ? selectedIds.filter((selectedId) => selectedId !== id)
+      : [...selectedIds, id];
+    setSelectedIds(next);
+    if (next.length === 0) setBulkAction(null);
+    else if (!bulkAction) setBulkAction("price");
   };
 
   const toggleFilteredSelection = () => {
-    setSelectedIds((previous) => {
-      const filteredIds = filtered.map((product) => product.id);
-      if (allFilteredSelected) return previous.filter((id) => !filteredIds.includes(id));
-      return [...new Set([...previous, ...filteredIds])];
-    });
+    const filteredIds = filtered.map((product) => product.id);
+    const next = allFilteredSelected
+      ? selectedIds.filter((id) => !filteredIds.includes(id))
+      : [...new Set([...selectedIds, ...filteredIds])];
+    setSelectedIds(next);
+    if (next.length === 0) setBulkAction(null);
+    else if (!bulkAction) setBulkAction("price");
   };
 
   const applyBulkAction = async (event: FormEvent) => {
@@ -219,16 +224,16 @@ export function ProductsPage() {
           {selectedIds.length > 0 && (
             <>
               <span className="text-muted">{selectedIds.length} selected</span>
-              <Button variant="secondary" onClick={() => { setBulkAction("price"); setConfirmStoryReplace(false); }}>
+              <Button type="button" variant={bulkAction === "price" ? "primary" : "secondary"} aria-pressed={bulkAction === "price"} onClick={() => { setBulkAction("price"); setConfirmStoryReplace(false); }}>
                 Set price
               </Button>
-              <Button variant="secondary" onClick={() => { setBulkAction("schedule"); setConfirmStoryReplace(false); }}>
+              <Button type="button" variant={bulkAction === "schedule" ? "primary" : "secondary"} aria-pressed={bulkAction === "schedule"} onClick={() => { setBulkAction("schedule"); setConfirmStoryReplace(false); }}>
                 Schedule release
               </Button>
-              <Button variant="secondary" onClick={() => { setBulkAction("story"); setConfirmStoryReplace(false); }}>
+              <Button type="button" variant={bulkAction === "story" ? "primary" : "secondary"} aria-pressed={bulkAction === "story"} onClick={() => { setBulkAction("story"); setConfirmStoryReplace(false); }}>
                 Replace story
               </Button>
-              <Button variant="ghost" onClick={() => { setSelectedIds([]); setBulkAction(null); }}>
+              <Button type="button" variant="ghost" onClick={() => { setSelectedIds([]); setBulkAction(null); }}>
                 Clear selection
               </Button>
             </>
