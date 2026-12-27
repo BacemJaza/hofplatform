@@ -1,4 +1,4 @@
-import { createECDH, createPrivateKey, createSign, createCipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { createECDH, createHmac, createPrivateKey, createSign, createCipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { getExternalSupabaseAdmin } from "@/integrations/supabase/external-admin.server";
 
 type PushSubscription = {
@@ -57,7 +57,7 @@ function encryptPayload(subscription: PushSubscription, payload: Buffer) {
   const keyInfo = Buffer.concat([Buffer.from("WebPush: info\0"), userPublicKey, serverPublicKey]);
   const inputKeyMaterial = Buffer.from(hkdfSync("sha256", sharedSecret, authSecret, keyInfo, 32));
   const salt = randomBytes(16);
-  const pseudorandomKey = Buffer.from(hkdfSync("sha256", inputKeyMaterial, salt, Buffer.alloc(0), 32));
+  const pseudorandomKey = createHmac("sha256", salt).update(inputKeyMaterial).digest();
   const contentKey = Buffer.from(hkdfSync("sha256", pseudorandomKey, Buffer.alloc(0), Buffer.from("Content-Encoding: aes128gcm\0"), 16));
   const nonce = Buffer.from(hkdfSync("sha256", pseudorandomKey, Buffer.alloc(0), Buffer.from("Content-Encoding: nonce\0"), 12));
   const cipher = createCipheriv("aes-128-gcm", contentKey, nonce);
