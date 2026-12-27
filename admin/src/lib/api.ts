@@ -51,6 +51,23 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  notifications: {
+    publicKey: () => request<{ publicKey: string | null }>("/api/notifications/public-key"),
+    subscribe: (subscription: {
+      endpoint: string;
+      expirationTime: number | null;
+      keys: { p256dh: string; auth: string };
+    }) =>
+      request<{ ok: true }>("/api/notifications/subscriptions", {
+        method: "POST",
+        body: JSON.stringify(subscription),
+      }),
+    unsubscribe: (endpoint: string) =>
+      request<{ ok: true }>("/api/notifications/subscriptions", {
+        method: "DELETE",
+        body: JSON.stringify({ endpoint }),
+      }),
+  },
   auth: {
     me: () => request<{ authenticated: boolean }>("/api/auth/me"),
     login: (code: string) =>

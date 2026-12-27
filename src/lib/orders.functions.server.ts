@@ -12,6 +12,7 @@ import {
 } from "@/lib/discounts.server";
 import { calculateDiscountAmount, normalizePromoCode } from "@/lib/discounts";
 import { enforcePublicSubmissionRateLimit } from "@/server/public-submission-rate-limit.server";
+import { sendAdminOrderPush } from "@/lib/admin-order-push.server";
 
 const orderEmailDeduplicationWindowMs = 15_000;
 const recentOrderEmailRequests = new Map<
@@ -303,6 +304,12 @@ export const placeOrder = createServerFn({ method: "POST" })
     setTimeout(() => {
       recentOrderEmailRequests.delete(emailDeduplicationKey);
     }, orderEmailDeduplicationWindowMs);
+
+    try {
+      await sendAdminOrderPush({ order_ref: orderRef, total, currency: "TND" });
+    } catch (pushError) {
+      console.error("sendAdminOrderPush failed:", pushError);
+    }
 
     // Resend order emails disabled for now.
     // try {

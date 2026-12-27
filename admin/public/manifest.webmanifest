@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "HOUSE OF FLAGS Admin",
+  "short_name": "HOF Admin",
+  "description": "Manage HOUSE OF FLAGS orders and store operations.",
+  "start_url": "/orders",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fafafa",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "/icons/admin-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

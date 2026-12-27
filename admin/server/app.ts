@@ -13,6 +13,7 @@ import { expensesRouter } from "./routes/expenses";
 import { discountsRouter } from "./routes/discounts";
 import { collaboratorsRouter } from "./routes/collaborators";
 import { imageProxyRouter } from "./routes/image-proxy";
+import { notificationsRouter } from "./routes/notifications";
 import { env } from "./env";
 import { supabase } from "./supabase";
 
@@ -61,6 +62,7 @@ export function createApp(options: { serveStatic?: boolean } = {}) {
   app.use("/api/discounts", discountsRouter);
   app.use("/api/collaborators", collaboratorsRouter);
   app.use("/api/image-proxy", imageProxyRouter);
+  app.use("/api/notifications", notificationsRouter);
 
   if (options.serveStatic !== false) {
     const dist = path.join(root, "dist");

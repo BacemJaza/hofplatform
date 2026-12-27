@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui";
+import { PwaControls } from "@/components/PwaControls";
 
 const nav = [
   { to: "/products", label: "Products" },
@@ -67,6 +68,8 @@ export function Layout() {
             </div>
           ))}
         </nav>
+
+        <PwaControls />
 
         <div className="border-t border-white/10 p-3 md:mt-auto">
           <Button variant="sidebar" onClick={onLogout}>
