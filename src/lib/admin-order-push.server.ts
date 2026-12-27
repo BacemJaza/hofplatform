@@ -14,6 +14,19 @@ function encodeBase64Url(value: Buffer): string {
   return value.toString("base64url");
 }
 
+function hkdfExpand(pseudorandomKey: Buffer, info: Buffer, length: number): Buffer {
+  const blocks: Buffer[] = [];
+  let previous = Buffer.alloc(0);
+  let outputLength = 0;
+  for (let counter = 1; outputLength < length; counter += 1) {
+    previous = createHmac("sha256", pseudorandomKey)
+      .update(Buffer.concat([previous, info, Buffer.from([counter])]))
+      .digest();
+    blocks.push(previous);
+    outputLength += previous.length;
+  }
+  return Buffer.concat(blocks).subarray(0, length);
+}
 function getVapidKeys() {
   const publicKey = process.env.VAPID_PUBLIC_KEY?.trim();
   const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
@@ -58,8 +71,8 @@ function encryptPayload(subscription: PushSubscription, payload: Buffer) {
   const inputKeyMaterial = Buffer.from(hkdfSync("sha256", sharedSecret, authSecret, keyInfo, 32));
   const salt = randomBytes(16);
   const pseudorandomKey = createHmac("sha256", salt).update(inputKeyMaterial).digest();
-  const contentKey = Buffer.from(hkdfSync("sha256", pseudorandomKey, Buffer.alloc(0), Buffer.from("Content-Encoding: aes128gcm\0"), 16));
-  const nonce = Buffer.from(hkdfSync("sha256", pseudorandomKey, Buffer.alloc(0), Buffer.from("Content-Encoding: nonce\0"), 12));
+  const contentKey = hkdfExpand(pseudorandomKey, Buffer.from("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = hkdfExpand(pseudorandomKey, Buffer.from("Content-Encoding: nonce\0"), 12);
   const cipher = createCipheriv("aes-128-gcm", contentKey, nonce);
   const encrypted = Buffer.concat([cipher.update(Buffer.concat([payload, Buffer.from([2])])), cipher.final(), cipher.getAuthTag()]);
   const recordSize = Buffer.alloc(4);
