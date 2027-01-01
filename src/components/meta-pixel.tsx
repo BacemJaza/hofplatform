@@ -45,6 +45,16 @@ export function MetaPixelConsent() {
 
   return (
     <>
+      {choice === "declined" && !open && (
+        <button
+          aria-label={t("privacy.settings")}
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)_+_5.5rem)] left-3 z-40 border border-foreground/15 bg-background/95 px-3 py-2 text-[10px] font-medium uppercase tracking-wide text-foreground shadow-lg backdrop-blur-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember lg:bottom-6 lg:left-6"
+          onClick={() => setOpen(true)}
+          type="button"
+        >
+          {t("privacy.settings")}
+        </button>
+      )}
       {open && (
         <section
           aria-label={t("privacy.title")}
