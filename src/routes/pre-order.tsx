@@ -6,12 +6,7 @@ import { useT } from "@/hooks/use-language";
 import { placePreOrder } from "@/lib/pre-orders.functions.server";
 import { getActiveProducts } from "@/lib/products.server";
 import { ProductsLoading } from "@/components/products-loading";
-import {
-  canPreOrder,
-  discountedPrice,
-  formatCategoryLabel,
-  type Product,
-} from "@/lib/products";
+import { canPreOrder, discountedPrice, formatCategoryLabel, type Product } from "@/lib/products";
 
 export const Route = createFileRoute("/pre-order")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -28,7 +23,8 @@ export const Route = createFileRoute("/pre-order")({
       { title: "Pre-order — HOUSE OF FLAGS" },
       {
         name: "description",
-        content: "Add unavailable HOUSE OF FLAGS designs to your cart as pre-orders and continue through checkout.",
+        content:
+          "Add unavailable HOUSE OF FLAGS designs to your cart as pre-orders and continue through checkout.",
       },
     ],
   }),
@@ -103,10 +99,15 @@ function PreOrderPage() {
 
   const updateQuantity = (product: Product, nextQuantity: number) => {
     const quantity = Math.max(1, Math.min(20, nextQuantity));
+    const previousQuantity = quantities[product.slug] ?? 0;
+    const previousSupportQuantity = supportQuantities[product.slug] ?? 0;
     setQuantities((current) => ({ ...current, [product.slug]: quantity }));
     setSupportQuantities((current) => ({
       ...current,
-      [product.slug]: Math.min(current[product.slug] ?? 0, quantity),
+      [product.slug]:
+        previousSupportQuantity === previousQuantity
+          ? quantity
+          : Math.min(current[product.slug] ?? 0, quantity),
     }));
   };
 
@@ -232,6 +233,7 @@ function PreOrderPage() {
                   const lineTotal =
                     unitPrice * quantity +
                     (product.support.enabled ? parsePrice(product.support.price) * supportQty : 0);
+                  const displayedUnitPrice = quantity > 0 ? lineTotal / quantity : unitPrice;
 
                   return (
                     <fieldset key={product.slug} className="border hairline p-4 sm:p-5">
@@ -243,6 +245,10 @@ function PreOrderPage() {
                           onChange={(event) => {
                             if (event.target.checked) {
                               setQuantities((current) => ({ ...current, [product.slug]: 1 }));
+                              setSupportQuantities((current) => ({
+                                ...current,
+                                [product.slug]: product.support.enabled ? 1 : 0,
+                              }));
                             } else {
                               setQuantities((current) => {
                                 const next = { ...current };
@@ -264,7 +270,7 @@ function PreOrderPage() {
                             <span className="normal-case">
                               {formatCategoryLabel(product.label)}
                             </span>{" "}
-                            · {formatTND(String(unitPrice))} {t("checkout.perUnit")}
+                            · {formatTND(String(displayedUnitPrice))} {t("checkout.perUnit")}
                           </span>
                         </span>
                       </label>

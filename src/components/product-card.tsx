@@ -3,7 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { ShoppingBag } from "lucide-react";
 import { discountedPrice, type Product } from "@/lib/products";
 import { formatCategoryLabel, pickHoverImage, productImages } from "@/lib/products";
-import { formatTND } from "@/lib/price";
+import { formatTND, parsePrice } from "@/lib/price";
+import { calculateDiscountAmount } from "@/lib/discounts";
 import { useT } from "@/hooks/use-language";
 import { ProductImage } from "@/components/product-image";
 import { ProductSaleBadge } from "@/components/product-sale-badge";
@@ -28,11 +29,11 @@ export function ProductCard({
   const images = productImages(product);
   const [displaySrc, setDisplaySrc] = useState(images[0] ?? product.image);
   const hoverSrcRef = useRef<string | null>(null);
-  const salePrice = discountedPrice(
-    discountedPrice(product.price, product.discount_percent),
-    publicDiscountPercent,
-  );
-  const basePrice = Number(product.price) || 0;
+  const supportPrice = product.support.enabled ? parsePrice(product.support.price) : 0;
+  const basePrice = parsePrice(product.price) + supportPrice;
+  const saleSubtotal = discountedPrice(product.price, product.discount_percent) + supportPrice;
+  const salePrice =
+    saleSubtotal - calculateDiscountAmount(saleSubtotal, "percentage", publicDiscountPercent);
   const hasSale = salePrice < basePrice;
   const saleDiscountPercent = hasSale ? Math.round(((basePrice - salePrice) / basePrice) * 100) : 0;
 
@@ -113,6 +114,11 @@ export function ProductCard({
             <span className="normal-case">{formatCategoryLabel(product.label)}</span>
           )}
         </p>
+        {!comingSoon && product.support.enabled && (
+          <p className="mt-1 text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+            {t("support.with")} — {product.support.name}
+          </p>
+        )}
       </div>
       <p
         className={`flex shrink-0 flex-wrap items-baseline gap-2 font-display text-base transition-colors sm:text-lg ${
@@ -125,11 +131,11 @@ export function ProductCard({
           "—"
         ) : hasSale ? (
           <>
-            <span className="text-xs line-through">{formatTND(product.price)}</span>
+            <span className="text-xs line-through">{formatTND(basePrice)}</span>
             <span className="ember-text">{formatTND(salePrice)}</span>
           </>
         ) : (
-          formatTND(product.price)
+          formatTND(basePrice)
         )}
       </p>
     </div>

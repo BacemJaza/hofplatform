@@ -91,7 +91,7 @@ function ProductPage() {
   const images = productImages(product);
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoom, setZoom] = useState(false);
-  const [withSupport, setWithSupport] = useState(false);
+  const [withSupport, setWithSupport] = useState(product.support.enabled);
   const add = useCart((s) => s.add);
   const t = useT();
 
@@ -99,18 +99,14 @@ function ProductPage() {
   const supportExtra =
     product.support.enabled && withSupport ? parsePrice(product.support.price) : 0;
   const publicDiscountPercent = publicDiscount?.discountValue ?? 0;
-  const saleUnitPrice = discountedPrice(
-    discountedPrice(product.price, product.discount_percent),
-    publicDiscountPercent,
-  );
-  const basePrice = Number(product.price) || 0;
-  const hasSale = product.status === "active" && saleUnitPrice < basePrice;
-  const saleDiscountPercent = hasSale
-    ? Math.round(((basePrice - saleUnitPrice) / basePrice) * 100)
-    : 0;
+  const baseUnitPrice = parsePrice(product.price) + supportExtra;
   const unitSubtotal = discountedPrice(product.price, product.discount_percent) + supportExtra;
   const unitTotal =
     unitSubtotal - calculateDiscountAmount(unitSubtotal, "percentage", publicDiscountPercent);
+  const hasSale = product.status === "active" && unitTotal < baseUnitPrice;
+  const saleDiscountPercent = hasSale
+    ? Math.round(((baseUnitPrice - unitTotal) / baseUnitPrice) * 100)
+    : 0;
   const priceTND = formatTND(unitTotal);
   useEffect(() => {
     if (viewedProduct.current === product.slug) return;
@@ -127,16 +123,18 @@ function ProductPage() {
   const mobilePrice = (
     <div className="shrink-0 text-right md:hidden">
       {hasSale && (
-        <p className="text-[10px] text-muted-foreground line-through">{formatTND(product.price)}</p>
+        <p className="text-[10px] text-muted-foreground line-through">{formatTND(baseUnitPrice)}</p>
       )}
-      <p className="font-display text-2xl leading-none">
-        {formatTND(hasSale ? saleUnitPrice : product.price)}
-      </p>
+      <p className="font-display text-2xl leading-none">{priceTND}</p>
       <p className="mt-1 max-w-36 text-[8px] uppercase leading-tight tracking-[0.08em] text-muted-foreground">
         {t("cart.shippingNote")}
       </p>
     </div>
   );
+
+  useEffect(() => {
+    setWithSupport(product.support.enabled);
+  }, [product.slug, product.support.enabled]);
 
   const onAdd = () => {
     add(product, { withSupport, supportQty: withSupport ? 1 : 0 });
@@ -238,14 +236,12 @@ function ProductPage() {
               {hasSale ? (
                 <>
                   <span className="text-sm text-muted-foreground line-through">
-                    {formatTND(product.price)}
+                    {formatTND(baseUnitPrice)}
                   </span>
-                  <span className="font-display text-3xl text-foreground">
-                    {formatTND(saleUnitPrice)}
-                  </span>
+                  <span className="font-display text-3xl text-foreground">{priceTND}</span>
                 </>
               ) : (
-                <span className="font-display text-3xl">{formatTND(product.price)}</span>
+                <span className="font-display text-3xl">{priceTND}</span>
               )}
             </div>
             <span className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">

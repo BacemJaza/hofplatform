@@ -9,6 +9,7 @@ import {
   Field,
   Input,
   PageHeader,
+  Select,
   Spinner,
   Textarea,
 } from "@/components/ui";
@@ -48,8 +49,8 @@ const empty: FormState = {
   is_active: false,
   status: "inactive",
   scheduled_activation_at: "",
-  support_enabled: false,
-  support_name: "",
+  support_enabled: true,
+  support_name: "1 wood support",
   support_price_eur: "0",
 };
 
@@ -401,22 +402,36 @@ export function ProductFormPage() {
               <input
                 type="checkbox"
                 checked={form.support_enabled}
-                onChange={(e) => set("support_enabled", e.target.checked)}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    support_enabled: e.target.checked,
+                    support_name: e.target.checked
+                      ? prev.support_name || "1 wood support"
+                      : prev.support_name,
+                  }))
+                }
                 className="rounded border-border"
               />
-              Optional support / stand available
+              Support / stand available
             </label>
             {form.support_enabled && (
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Support name">
-                  <Input
+                <Field label="Support option">
+                  <Select
                     value={form.support_name}
                     onChange={(e) => set("support_name", e.target.value)}
-                    placeholder="Wood stand"
                     required
-                  />
+                  >
+                    {form.support_name &&
+                      !["1 wood support", "2 wood supports"].includes(form.support_name) && (
+                        <option value={form.support_name}>{form.support_name} (current)</option>
+                      )}
+                    <option value="1 wood support">1 wood support</option>
+                    <option value="2 wood supports">2 wood supports</option>
+                  </Select>
                 </Field>
-                <Field label="Support price (TND)">
+                <Field label="Selected support option price (TND)">
                   <Input
                     type="number"
                     min="0"
@@ -457,7 +472,8 @@ export function ProductFormPage() {
                   ...prev,
                   status,
                   is_active: status !== "inactive",
-                  scheduled_activation_at: status === "coming_soon" ? prev.scheduled_activation_at : "",
+                  scheduled_activation_at:
+                    status === "coming_soon" ? prev.scheduled_activation_at : "",
                 }));
               }}
               className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
@@ -476,8 +492,8 @@ export function ProductFormPage() {
                 onChange={(e) => set("scheduled_activation_at", e.target.value)}
               />
               <p className="mt-1 text-xs text-muted">
-                The product will activate automatically at this local date and time. Activation
-                is checked every minute.
+                The product will activate automatically at this local date and time. Activation is
+                checked every minute.
               </p>
             </Field>
           )}
