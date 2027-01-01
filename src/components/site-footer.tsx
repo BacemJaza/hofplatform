@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Mail, Phone } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { useT } from "@/hooks/use-language";
+import { openMarketingConsent } from "@/lib/meta-pixel";
 
 const TIKTOK_URL = "https://www.tiktok.com/@houseofflagstn";
 const INSTAGRAM_URL = "https://www.instagram.com/houseofflagstn";
@@ -79,7 +80,16 @@ export function SiteFooter() {
           </div>
         </div>
         <div className="mt-10 flex flex-col items-start justify-between gap-2 border-t hairline pt-5 text-[9px] uppercase tracking-[0.18em] text-muted-foreground md:mt-16 md:flex-row md:items-center md:gap-4 md:pt-8 md:text-[10px] md:tracking-[0.3em]">
-          <p>{t("footer.rights")}</p>
+          <div className="flex flex-col gap-2 md:flex-row md:gap-4">
+            <p>{t("footer.rights")}</p>
+            <button
+              type="button"
+              onClick={openMarketingConsent}
+              className="text-left underline underline-offset-4 hover:text-foreground"
+            >
+              {t("privacy.settings")}
+            </button>
+          </div>
           <p>{t("footer.made")}</p>
         </div>
       </div>

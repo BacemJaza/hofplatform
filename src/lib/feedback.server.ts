@@ -3,11 +3,13 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { sendFeedbackEmail } from "@/server/notifications.server";
 import { enforcePublicSubmissionRateLimit } from "@/server/public-submission-rate-limit.server";
+import { sendMetaLeadEvent } from "@/server/meta-conversions.server";
 
 const feedbackSchema = z.object({
   full_name: z.string().trim().min(1).max(120),
   email: z.string().trim().email().max(255),
   notes: z.string().trim().min(1).max(2000),
+  metaEventId: z.string().uuid().optional(),
 });
 
 export const submitFeedback = createServerFn({ method: "POST" })
@@ -46,6 +48,15 @@ export const submitFeedback = createServerFn({ method: "POST" })
           ? "Contact form is temporarily unavailable. Try again later."
           : "Could not save your message.",
       };
+    }
+
+    if (data.metaEventId) {
+      await sendMetaLeadEvent(data.metaEventId).catch((error) => {
+        console.error(
+          "Meta CAPI Lead event failed:",
+          error instanceof Error ? error.name : "Unknown error",
+        );
+      });
     }
 
     let ownerEmailSent = false;

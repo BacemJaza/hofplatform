@@ -6,6 +6,7 @@ import { formatTND } from "@/lib/price";
 import { discountedPrice } from "@/lib/products";
 import { calculateDiscountAmount } from "@/lib/discounts";
 import { useT } from "@/hooks/use-language";
+import { trackMetaEvent } from "@/lib/meta-pixel";
 
 export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercent?: number }) {
   const { items, open, setOpen, setQty, setWithSupport, setSupportQty, remove, total } = useCart();
@@ -128,7 +129,20 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
                           <span className="px-3 text-xs">{it.qty}</span>
                           <button
                             type="button"
-                            onClick={() => setQty(it.slug, it.qty + 1)}
+                            onClick={() => {
+                              if (it.qty >= 20) return;
+                              setQty(it.slug, it.qty + 1);
+                              trackMetaEvent("AddToCart", {
+                                content_ids: [it.slug],
+                                content_type: "product",
+                                contents: [{ id: it.slug, quantity: 1 }],
+                                value: discountedPrice(
+                                  discountedPrice(it.price, it.discount_percent),
+                                  publicDiscountPercent,
+                                ),
+                                currency: "TND",
+                              });
+                            }}
                             className="px-3 py-1 text-sm hover:bg-foreground hover:text-background"
                             aria-label={t("cart.increase")}
                           >

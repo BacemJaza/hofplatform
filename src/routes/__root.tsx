@@ -7,6 +7,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { CartDrawer } from "@/components/cart-drawer";
 import { ContactDock } from "@/components/contact-dock";
 import { PublicCampaignBanner } from "@/components/public-campaign-banner";
+import { MetaPixelConsent, MetaPixelPageTracking } from "@/components/meta-pixel";
 import { Toaster } from "@/components/ui/sonner";
 import { useT } from "@/hooks/use-language";
 import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
@@ -131,6 +132,8 @@ function RootComponent() {
       </main>
       <SiteFooter />
       <ContactDock />
+      <MetaPixelConsent />
+      <MetaPixelPageTracking />
       <CartDrawer publicDiscountPercent={publicDiscount?.discountValue ?? 0} />
       <Toaster position="bottom-right" />
       <Toaster

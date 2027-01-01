@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useT } from "@/hooks/use-language";
 import { submitFeedback } from "@/lib/feedback.server";
+import { createMetaEventId, hasMetaMarketingConsent, trackMetaEvent } from "@/lib/meta-pixel";
 
 export const Route = createFileRoute("/contact")({
   head: () => ({
@@ -45,12 +46,14 @@ function Contact() {
     e.preventDefault();
     if (submitting) return;
     setSubmitting(true);
+    const metaEventId = hasMetaMarketingConsent() ? createMetaEventId() : null;
     try {
       const res = await submitFeedback({
         data: {
           full_name: form.full_name.trim(),
           email: form.email.trim(),
           notes: form.notes.trim(),
+          metaEventId: metaEventId ?? undefined,
         },
       });
       if (!res.ok) {
@@ -58,6 +61,7 @@ function Contact() {
         return;
       }
       setSubmitted(true);
+      trackMetaEvent("Lead", { content_name: "contact_form" }, metaEventId);
       setEmailWarning(!res.ownerEmailSent);
       setForm({ full_name: "", email: "", notes: "" });
     } catch (err) {

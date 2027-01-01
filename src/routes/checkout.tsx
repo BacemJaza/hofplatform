@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCart } from "@/stores/cart-store";
 import { formatTND, parsePrice } from "@/lib/price";
 import { useT } from "@/hooks/use-language";
@@ -10,6 +10,7 @@ import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 import { getDeliveryFee } from "@/lib/settings.server";
 import { getActiveProducts } from "@/lib/products.server";
 import { toast } from "sonner";
+import { hasMetaMarketingConsent, trackMetaEvent } from "@/lib/meta-pixel";
 
 export const Route = createFileRoute("/checkout")({
   loader: async () => {
@@ -64,10 +65,23 @@ function Checkout() {
   } | null>(null);
   const [promoMessage, setPromoMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [promoLoading, setPromoLoading] = useState(false);
+  const checkoutTracked = useRef(false);
 
   useEffect(() => {
     syncCatalog(products);
   }, [products, syncCatalog]);
+
+  useEffect(() => {
+    if (checkoutTracked.current || items.length === 0) return;
+    checkoutTracked.current = true;
+    trackMetaEvent("InitiateCheckout", {
+      content_ids: items.map((item) => item.slug),
+      content_type: "product",
+      num_items: items.reduce((count, item) => count + item.qty, 0),
+      value: subtotal(),
+      currency: "TND",
+    });
+  }, [items, subtotal]);
 
   const itemsSubtotal = subtotal();
   const eligibleProductSlugs = appliedPromo?.eligibleProductSlugs;
@@ -146,6 +160,7 @@ function Checkout() {
     setSubmitting(true);
 
     try {
+      const metaMarketingConsent = hasMetaMarketingConsent();
       const result = await placeOrder({
         data: {
           name: form.name.trim(),
@@ -160,6 +175,7 @@ function Checkout() {
             supportQty: i.withSupport ? i.supportQty : 0,
           })),
           promoCode: appliedPromo?.code ?? "",
+          metaMarketingConsent,
         },
       });
 
@@ -172,6 +188,18 @@ function Checkout() {
       setOrderRef(result.orderRef);
       setSubmittedWithPreOrder(result.hasPreOrderItems);
       setSubmitted(true);
+      trackMetaEvent(
+        "Purchase",
+        {
+          content_ids: items.map((item) => item.slug),
+          content_type: "product",
+          contents: items.map((item) => ({ id: item.slug, quantity: item.qty })),
+          num_items: items.reduce((count, item) => count + item.qty, 0),
+          value: result.total,
+          currency: "TND",
+        },
+        result.purchaseEventId,
+      );
       clear();
       if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {

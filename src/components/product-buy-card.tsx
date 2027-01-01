@@ -13,6 +13,7 @@ import { useCart } from "@/stores/cart-store";
 import { useT } from "@/hooks/use-language";
 import { ProductImage } from "@/components/product-image";
 import { ProductSaleBadge } from "@/components/product-sale-badge";
+import { trackMetaEvent } from "@/lib/meta-pixel";
 
 /**
  * Landing-page product card with an inline quantity counter and a Buy button
@@ -75,6 +76,13 @@ export function ProductBuyCard({
     add(product); // adds 1 + opens drawer
     setOpen(false); // we don't want the drawer flashing open
     if (qty > 1) setQty(product.slug, qty);
+    trackMetaEvent("AddToCart", {
+      content_ids: [product.slug],
+      content_type: "product",
+      contents: [{ id: product.slug, quantity: qty }],
+      value: lineTotal,
+      currency: "TND",
+    });
     navigate({ to: "/checkout" });
   };
 

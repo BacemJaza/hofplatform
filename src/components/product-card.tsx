@@ -8,6 +8,7 @@ import { useT } from "@/hooks/use-language";
 import { ProductImage } from "@/components/product-image";
 import { ProductSaleBadge } from "@/components/product-sale-badge";
 import { useCart } from "@/stores/cart-store";
+import { trackMetaEvent } from "@/lib/meta-pixel";
 
 export function ProductCard({
   product,
@@ -155,7 +156,16 @@ export function ProductCard({
         </Link>
         <button
           type="button"
-          onClick={() => add(product)}
+          onClick={() => {
+            add(product);
+            trackMetaEvent("AddToCart", {
+              content_ids: [product.slug],
+              content_type: "product",
+              contents: [{ id: product.slug, quantity: 1 }],
+              value: salePrice,
+              currency: "TND",
+            });
+          }}
           aria-label={`${t("cart.add")}: ${product.name}`}
           title={t("cart.add")}
           className="absolute bottom-3 right-3 z-10 inline-flex min-h-11 items-center justify-center gap-2 bg-background/95 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-foreground shadow-md transition-[transform,background-color,color] duration-300 ease-out hover:scale-[1.03] hover:bg-[var(--cta-bg)] hover:text-background active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember sm:bottom-4 sm:right-4 sm:px-4"

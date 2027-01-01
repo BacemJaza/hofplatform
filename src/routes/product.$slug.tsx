@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCart } from "@/stores/cart-store";
 import { toast } from "sonner";
 import { formatTND, parsePrice } from "@/lib/price";
@@ -11,6 +11,7 @@ import { getActivePublicDiscount } from "@/lib/discounts.functions.server";
 import { ProductImage } from "@/components/product-image";
 import { ProductSaleBadge } from "@/components/product-sale-badge";
 import { calculateDiscountAmount } from "@/lib/discounts";
+import { trackMetaEvent } from "@/lib/meta-pixel";
 
 export const Route = createFileRoute("/product/$slug")({
   loader: async ({ params }) => {
@@ -86,6 +87,7 @@ function ProductNotFound() {
 
 function ProductPage() {
   const { product, others, publicDiscount } = Route.useLoaderData();
+  const viewedProduct = useRef<string | null>(null);
   const images = productImages(product);
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoom, setZoom] = useState(false);
@@ -110,6 +112,18 @@ function ProductPage() {
   const unitTotal =
     unitSubtotal - calculateDiscountAmount(unitSubtotal, "percentage", publicDiscountPercent);
   const priceTND = formatTND(unitTotal);
+  useEffect(() => {
+    if (viewedProduct.current === product.slug) return;
+    viewedProduct.current = product.slug;
+    trackMetaEvent("ViewContent", {
+      content_ids: [product.slug],
+      content_name: product.name,
+      content_type: "product",
+      value: unitTotal,
+      currency: "TND",
+    });
+  }, [product.name, product.slug, unitTotal]);
+
   const mobilePrice = (
     <div className="shrink-0 text-right md:hidden">
       {hasSale && (
@@ -126,6 +140,13 @@ function ProductPage() {
 
   const onAdd = () => {
     add(product, { withSupport, supportQty: withSupport ? 1 : 0 });
+    trackMetaEvent("AddToCart", {
+      content_ids: [product.slug],
+      content_type: "product",
+      contents: [{ id: product.slug, quantity: 1 }],
+      value: unitTotal,
+      currency: "TND",
+    });
     toast(`${product.name} — ${t("product.toastAdded")}`, {
       description: t("product.toastDescription"),
       toasterId: "cart-feedback",

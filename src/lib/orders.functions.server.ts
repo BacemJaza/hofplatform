@@ -13,11 +13,18 @@ import {
 import { calculateDiscountAmount, normalizePromoCode } from "@/lib/discounts";
 import { enforcePublicSubmissionRateLimit } from "@/server/public-submission-rate-limit.server";
 import { sendAdminOrderPush } from "@/lib/admin-order-push.server";
+import { sendMetaPurchaseEvent } from "@/server/meta-conversions.server";
 
 const orderEmailDeduplicationWindowMs = 15_000;
 const recentOrderEmailRequests = new Map<
   string,
-  { orderRef: string; total: number; hasPreOrderItems: boolean; createdAt: number }
+  {
+    orderRef: string;
+    purchaseEventId: string;
+    total: number;
+    hasPreOrderItems: boolean;
+    createdAt: number;
+  }
 >();
 
 function getOrderEmailDeduplicationKey(
@@ -53,6 +60,7 @@ const orderSchema = z.object({
     .min(1)
     .max(20),
   promoCode: z.string().trim().max(40).optional().or(z.literal("")),
+  metaMarketingConsent: z.boolean().optional(),
 });
 
 export const placeOrder = createServerFn({ method: "POST" })
@@ -188,15 +196,30 @@ export const placeOrder = createServerFn({ method: "POST" })
       existingOrderRequest &&
       now - existingOrderRequest.createdAt < orderEmailDeduplicationWindowMs
     ) {
+      if (data.metaMarketingConsent) {
+        await sendMetaPurchaseEvent(
+          existingOrderRequest.purchaseEventId,
+          existingOrderRequest.total,
+          validatedItems,
+        ).catch((error) => {
+          console.error(
+            "Meta CAPI Purchase event failed:",
+            error instanceof Error ? error.name : "Unknown error",
+          );
+        });
+      }
+
       return {
         ok: true as const,
         orderRef: existingOrderRequest.orderRef,
+        purchaseEventId: existingOrderRequest.purchaseEventId,
         total: existingOrderRequest.total,
         hasPreOrderItems: existingOrderRequest.hasPreOrderItems,
       };
     }
 
     const orderRef = generateOrderRef();
+    const purchaseEventId = globalThis.crypto.randomUUID();
 
     let insertErrorMessage: string | null = null;
     let tableMissing = false;
@@ -297,6 +320,7 @@ export const placeOrder = createServerFn({ method: "POST" })
 
     recentOrderEmailRequests.set(emailDeduplicationKey, {
       orderRef,
+      purchaseEventId,
       total,
       hasPreOrderItems,
       createdAt: now,
@@ -304,6 +328,15 @@ export const placeOrder = createServerFn({ method: "POST" })
     setTimeout(() => {
       recentOrderEmailRequests.delete(emailDeduplicationKey);
     }, orderEmailDeduplicationWindowMs);
+
+    if (data.metaMarketingConsent) {
+      await sendMetaPurchaseEvent(purchaseEventId, total, validatedItems).catch((error) => {
+        console.error(
+          "Meta CAPI Purchase event failed:",
+          error instanceof Error ? error.name : "Unknown error",
+        );
+      });
+    }
 
     try {
       await sendAdminOrderPush({ order_ref: orderRef, total, currency: "TND" });
@@ -343,6 +376,7 @@ export const placeOrder = createServerFn({ method: "POST" })
     return {
       ok: true as const,
       orderRef,
+      purchaseEventId,
       total,
       deliveryFee,
       subtotal,
