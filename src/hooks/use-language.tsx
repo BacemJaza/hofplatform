@@ -127,9 +127,9 @@ const dicts: Record<Lang, Dict> = {
     "contact.guidanceStep2Body": "We’ll help you consider designs that suit the atmosphere you want to create.",
     "contact.guidanceStep3Title": "Choose your design",
     "contact.guidanceStep3Body": "Select the banner that feels right for your space.",
-    "privacy.title": "Your privacy preferences",
+    "privacy.title": "Help us improve our ads",
     "privacy.description":
-      "With your permission, Meta Pixel measures visits and advertising activity. Meta may receive page URLs, IP address, browser and device signals, Meta cookie identifiers, and event data. You can decline or change your choice later in the footer.",
+      "With your permission, we share your page and product activity, IP address, browser and device details, and Meta cookie identifiers with Meta. This helps us measure our ads and show you designs you may like. You can still browse and shop if you decline, and change your choice anytime in Privacy settings.",
     "privacy.accept": "Accept marketing cookies",
     "privacy.decline": "Decline",
     "privacy.close": "Close",
@@ -430,9 +430,9 @@ const dicts: Record<Lang, Dict> = {
     "contact.guidanceStep2Body": "Nous vous aidons à choisir des modèles en accord avec l’ambiance souhaitée.",
     "contact.guidanceStep3Title": "Choisissez votre modèle",
     "contact.guidanceStep3Body": "Sélectionnez la bannière qui vous correspond.",
-    "privacy.title": "Vos préférences de confidentialité",
+    "privacy.title": "Aidez-nous à améliorer nos publicités",
     "privacy.description":
-      "Avec votre accord, le Pixel Meta mesure les visites et l’activité publicitaire. Meta peut recevoir les URL des pages, l’adresse IP, des signaux du navigateur et de l’appareil, des identifiants de cookies Meta et des données d’événement. Vous pouvez refuser ou modifier votre choix plus tard dans le pied de page.",
+      "Avec votre accord, nous partageons avec Meta votre activité sur les pages et produits, votre adresse IP, des informations sur votre navigateur et votre appareil, ainsi que les identifiants de cookies Meta. Cela nous aide à mesurer nos publicités et à vous montrer des modèles qui pourraient vous plaire. Vous pouvez continuer à naviguer et à commander si vous refusez, et modifier votre choix à tout moment dans les paramètres de confidentialité.",
     "privacy.accept": "Accepter les cookies marketing",
     "privacy.decline": "Refuser",
     "privacy.close": "Fermer",
