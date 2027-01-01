@@ -38,8 +38,14 @@ type CartState = {
   lineUnitPrice: (item: CartItem) => number;
 };
 
-function toCartItem(p: Product, qty: number, withSupport = false, supportQty = 0): CartItem {
-  const nextSupportQty = p.support.enabled && withSupport ? Math.min(qty, Math.max(0, supportQty || 1)) : 0;
+function toCartItem(
+  p: Product,
+  qty: number,
+  withSupport = p.support.enabled,
+  supportQty = withSupport ? 1 : 0,
+): CartItem {
+  const nextSupportQty =
+    p.support.enabled && withSupport ? Math.min(qty, Math.max(0, supportQty || 1)) : 0;
   return {
     slug: p.slug,
     name: p.name,
@@ -58,8 +64,10 @@ function toCartItem(p: Product, qty: number, withSupport = false, supportQty = 0
 
 function lineUnitPrice(item: CartItem): number {
   const base = discountedPrice(item.price, item.discount_percent);
-  return base * item.qty +
-    (item.withSupport && item.supportEnabled ? parsePrice(item.supportPrice) * item.supportQty : 0);
+  return (
+    base * item.qty +
+    (item.withSupport && item.supportEnabled ? parsePrice(item.supportPrice) * item.supportQty : 0)
+  );
 }
 
 export const useCart = create<CartState>()(
@@ -69,8 +77,12 @@ export const useCart = create<CartState>()(
       open: false,
       add: (p, opts) =>
         set((state) => {
-          const withSupport = opts?.withSupport ?? false;
+          const withSupport =
+            opts?.withSupport ??
+            (opts?.supportQty !== undefined ? opts.supportQty > 0 : p.support.enabled);
           const supportQty = opts?.supportQty ?? (withSupport ? 1 : 0);
+          const hasSupportChoice =
+            opts?.withSupport !== undefined || opts?.supportQty !== undefined;
           const existing = state.items.find((i) => i.slug === p.slug);
           if (existing) {
             const nextQty = Math.min(maxPurchasableQty(p), existing.qty + 1);
@@ -86,13 +98,15 @@ export const useCart = create<CartState>()(
                       supportName: p.support.name,
                       supportPrice: p.support.price,
                       withSupport: p.support.enabled
-                        ? opts?.withSupport !== undefined
+                        ? hasSupportChoice
                           ? withSupport && Math.min(nextQty, supportQty || 1) > 0
                           : i.withSupport
                         : false,
                       supportQty: p.support.enabled
-                        ? opts?.withSupport !== undefined
-                          ? withSupport ? Math.min(nextQty, supportQty || 1) : 0
+                        ? hasSupportChoice
+                          ? withSupport
+                            ? Math.min(nextQty, supportQty || 1)
+                            : 0
                           : Math.min(nextQty, i.supportQty)
                         : 0,
                       image: p.image,
@@ -110,8 +124,7 @@ export const useCart = create<CartState>()(
             open: true,
           };
         }),
-      remove: (slug) =>
-        set((state) => ({ items: state.items.filter((i) => i.slug !== slug) })),
+      remove: (slug) => set((state) => ({ items: state.items.filter((i) => i.slug !== slug) })),
       setQty: (slug, qty) =>
         set((state) => ({
           items: state.items
@@ -131,7 +144,8 @@ export const useCart = create<CartState>()(
               ? {
                   ...i,
                   withSupport: i.supportEnabled ? withSupport : false,
-                  supportQty: i.supportEnabled && withSupport ? Math.min(i.qty, i.supportQty || 1) : 0,
+                  supportQty:
+                    i.supportEnabled && withSupport ? Math.min(i.qty, i.supportQty || 1) : 0,
                 }
               : i,
           ),
@@ -174,8 +188,7 @@ export const useCart = create<CartState>()(
       clear: () => set({ items: [] }),
       setOpen: (v) => set({ open: v }),
       count: () => get().items.reduce((n, i) => n + i.qty, 0),
-      subtotal: () =>
-          get().items.reduce((n, i) => n + lineUnitPrice(i), 0),
+      subtotal: () => get().items.reduce((n, i) => n + lineUnitPrice(i), 0),
       total: () => get().subtotal(),
       lineUnitPrice,
     }),
@@ -193,7 +206,10 @@ export const useCart = create<CartState>()(
           qty: i.qty ?? 1,
           isPreOrder: Boolean(i.isPreOrder),
           withSupport: Boolean(i.withSupport),
-          supportQty: Math.max(0, Math.min(Number(i.qty ?? 1), Number(i.supportQty ?? (i.withSupport ? 1 : 0)))),
+          supportQty: Math.max(
+            0,
+            Math.min(Number(i.qty ?? 1), Number(i.supportQty ?? (i.withSupport ? 1 : 0))),
+          ),
           supportEnabled: Boolean(i.supportEnabled),
           supportName: i.supportName ?? "",
           supportPrice: i.supportPrice ?? "0",

@@ -2,14 +2,23 @@ import { Link } from "@tanstack/react-router";
 import { useCart } from "@/stores/cart-store";
 import { useEffect } from "react";
 import { X } from "lucide-react";
-import { formatTND } from "@/lib/price";
-import { discountedPrice } from "@/lib/products";
+import { formatTND, parsePrice } from "@/lib/price";
 import { calculateDiscountAmount } from "@/lib/discounts";
 import { useT } from "@/hooks/use-language";
 import { trackMetaEvent } from "@/lib/meta-pixel";
 
 export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercent?: number }) {
-  const { items, open, setOpen, setQty, setWithSupport, setSupportQty, remove, total } = useCart();
+  const {
+    items,
+    open,
+    setOpen,
+    setQty,
+    setWithSupport,
+    setSupportQty,
+    remove,
+    total,
+    lineUnitPrice,
+  } = useCart();
   const t = useT();
   const itemCount = items.reduce((count, item) => count + item.qty, 0);
   const subtotalBeforeCampaign = total();
@@ -98,7 +107,9 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
                     </Link>
                     <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
                       <div>
-                        <p className="wrap-break-word font-display text-base sm:text-lg">{it.name}</p>
+                        <p className="wrap-break-word font-display text-base sm:text-lg">
+                          {it.name}
+                        </p>
                         {it.isPreOrder && (
                           <p className="mt-1 text-[9px] uppercase tracking-[0.3em] ember-text">
                             {t("checkout.preOrderItem")}
@@ -106,14 +117,24 @@ export function CartDrawer({ publicDiscountPercent = 0 }: { publicDiscountPercen
                         )}
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
                           {(it.discount_percent > 0 || publicDiscountPercent > 0) && (
-                            <span className="mr-2 line-through">{formatTND(it.price)}</span>
+                            <span className="mr-2 line-through">
+                              {formatTND(
+                                parsePrice(it.price) * it.qty +
+                                  (it.withSupport && it.supportEnabled
+                                    ? parsePrice(it.supportPrice) * it.supportQty
+                                    : 0),
+                              )}
+                            </span>
                           )}
                           {formatTND(
-                            discountedPrice(
-                              discountedPrice(it.price, it.discount_percent),
-                              publicDiscountPercent,
-                            ),
+                            lineUnitPrice(it) -
+                              calculateDiscountAmount(
+                                lineUnitPrice(it),
+                                "percentage",
+                                publicDiscountPercent,
+                              ),
                           )}
+                          {it.qty > 1 && <span>· {it.qty}×</span>}
                         </p>
                       </div>
                       <div className="flex items-center justify-between">

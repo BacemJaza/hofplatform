@@ -9,6 +9,7 @@ import {
   productImages,
 } from "@/lib/products";
 import { formatTND, parsePrice } from "@/lib/price";
+import { calculateDiscountAmount } from "@/lib/discounts";
 import { useCart } from "@/stores/cart-store";
 import { useT } from "@/hooks/use-language";
 import { ProductImage } from "@/components/product-image";
@@ -33,6 +34,7 @@ export function ProductBuyCard({
   const items = useCart((s) => s.items);
   const add = useCart((s) => s.add);
   const setQty = useCart((s) => s.setQty);
+  const setSupportQty = useCart((s) => s.setSupportQty);
   const remove = useCart((s) => s.remove);
   const setOpen = useCart((s) => s.setOpen);
 
@@ -57,12 +59,14 @@ export function ProductBuyCard({
   const dec = () => setLocalQty((q) => Math.max(1, q - 1));
   const inc = () => setLocalQty((q) => Math.min(20, q + 1));
 
-  const saleUnitPrice = discountedPrice(
-    discountedPrice(product.price, product.discount_percent),
-    publicDiscountPercent,
-  );
-  const lineTotal = saleUnitPrice * qty;
-  const basePrice = Number(product.price) || 0;
+  const supportPrice = product.support.enabled ? parsePrice(product.support.price) : 0;
+  const saleSubtotal = discountedPrice(product.price, product.discount_percent) + supportPrice;
+  const saleUnitPrice =
+    saleSubtotal - calculateDiscountAmount(saleSubtotal, "percentage", publicDiscountPercent);
+  const lineSubtotal = saleSubtotal * qty;
+  const lineTotal =
+    lineSubtotal - calculateDiscountAmount(lineSubtotal, "percentage", publicDiscountPercent);
+  const basePrice = parsePrice(product.price) + supportPrice;
   const hasSale = saleUnitPrice < basePrice;
   const saleDiscountPercent = hasSale
     ? Math.round(((basePrice - saleUnitPrice) / basePrice) * 100)
@@ -73,9 +77,15 @@ export function ProductBuyCard({
     if (existing) {
       remove(product.slug);
     }
-    add(product); // adds 1 + opens drawer
+    add(product, {
+      withSupport: product.support.enabled,
+      supportQty: product.support.enabled ? 1 : 0,
+    });
     setOpen(false); // we don't want the drawer flashing open
-    if (qty > 1) setQty(product.slug, qty);
+    if (qty > 1) {
+      setQty(product.slug, qty);
+      if (product.support.enabled) setSupportQty(product.slug, qty);
+    }
     trackMetaEvent("AddToCart", {
       content_ids: [product.slug],
       content_type: "product",
@@ -126,17 +136,22 @@ export function ProductBuyCard({
           <p className="mt-1 text-xs uppercase tracking-[0.2em] text-muted-foreground">
             <span className="normal-case">{formatCategoryLabel(product.label)}</span>
           </p>
+          {product.support.enabled && (
+            <p className="mt-1 text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+              {t("support.with")} — {product.support.name}
+            </p>
+          )}
         </div>
         <p className="flex shrink-0 flex-wrap items-baseline justify-end gap-2 font-display text-lg sm:text-xl">
           {hasSale ? (
             <>
               <span className="text-xs text-muted-foreground line-through">
-                {formatTND(product.price)}
+                {formatTND(basePrice)}
               </span>
               <span className="text-foreground">{formatTND(saleUnitPrice)}</span>
             </>
           ) : (
-            <span className="text-foreground">{formatTND(product.price)}</span>
+            <span className="text-foreground">{formatTND(basePrice)}</span>
           )}
         </p>
       </div>
